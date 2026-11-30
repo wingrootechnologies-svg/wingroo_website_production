@@ -48,6 +48,121 @@ function getBranchOptions(currentVal) {
   return [[currentVal, currentVal], ...BRANCH_OPTIONS];
 }
 
+function EditableProjectSelect({ value, onChange, options }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    function handleClickOutside(e) {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setIsOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const filtered = options.filter(
+    ([val, label]) =>
+      !value ||
+      val.toLowerCase().includes(value.toLowerCase()) ||
+      label.toLowerCase().includes(value.toLowerCase())
+  );
+
+  return (
+    <div ref={containerRef} className="position-relative w-100">
+      <div className="position-relative d-flex align-items-center">
+        <input
+          id="field-project_name"
+          name="project_name"
+          type="text"
+          className="form-control"
+          placeholder="Type or select project name"
+          value={value || ""}
+          onChange={(e) => {
+            onChange(e);
+            setIsOpen(true);
+          }}
+          onFocus={() => setIsOpen(true)}
+          required
+          maxLength={150}
+          autoComplete="off"
+          style={{ paddingRight: "38px" }}
+        />
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label="Toggle project options"
+          className="position-absolute end-0 top-0 bottom-0 d-flex align-items-center px-3 text-secondary"
+          style={{ cursor: "pointer", zIndex: 5 }}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsOpen((prev) => !prev);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setIsOpen((prev) => !prev);
+            }
+          }}
+        >
+          <i
+            className={`bi bi-chevron-${isOpen ? "up" : "down"} text-muted`}
+            style={{ fontSize: "0.85rem", transition: "transform 0.2s ease" }}
+          ></i>
+        </div>
+      </div>
+
+      {isOpen && (
+        <ul
+          className="dropdown-menu show w-100 shadow border mt-1"
+          style={{
+            maxHeight: "240px",
+            overflowY: "auto",
+            zIndex: 1055,
+            display: "block",
+            borderRadius: "12px",
+            padding: "6px 0",
+          }}
+        >
+          <li className="dropdown-header small text-uppercase text-secondary fw-bold px-3 py-1">
+            Standard Project Domains
+          </li>
+          {filtered.length > 0 ? (
+            filtered.map(([val, label]) => {
+              const isSelected = (value || "").toLowerCase() === val.toLowerCase();
+              return (
+                <li key={val}>
+                  <button
+                    type="button"
+                    className={`dropdown-item px-3 py-2 small d-flex align-items-center justify-content-between ${
+                      isSelected ? "active fw-semibold" : ""
+                    }`}
+                    onClick={() => {
+                      onChange({ target: { name: "project_name", value: val } });
+                      setIsOpen(false);
+                    }}
+                  >
+                    <span>{label}</span>
+                    {isSelected && <i className="bi bi-check2 ms-2"></i>}
+                  </button>
+                </li>
+              );
+            })
+          ) : (
+            <li>
+              <div className="dropdown-item px-3 py-2 small text-muted fst-italic">
+                Custom Domain: "{value}"
+              </div>
+            </li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // Client-side image resize helper to keep payloads lightweight & fast
 function resizeImage(file, maxWidth = 900, maxHeight = 900, quality = 0.85) {
   return new Promise((resolve) => {
@@ -402,49 +517,11 @@ export default function StudentFields({ values, onChange, account = false, isEdi
                     </label>
 
                     {isProject && isEdit ? (
-                      <div className="input-group">
-                        <input
-                          id={`field-${name}`}
-                          className="form-control"
-                          name={name}
-                          type="text"
-                          list="preset-projects-datalist"
-                          placeholder="Type project name or select from options"
-                          value={values[name] || ""}
-                          onChange={onChange}
-                          required
-                          maxLength={150}
-                          autoComplete="off"
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-outline-primary dropdown-toggle dropdown-toggle-split"
-                          data-bs-toggle="dropdown"
-                          aria-expanded="false"
-                          title="Click to view and choose from preset domains"
-                        >
-                          <span className="visually-hidden">Toggle Dropdown</span>
-                        </button>
-                        <ul className="dropdown-menu dropdown-menu-end shadow-sm" style={{ maxHeight: "250px", overflowY: "auto" }}>
-                          <li><h6 className="dropdown-header small fw-bold text-uppercase text-secondary">Standard Domains</h6></li>
-                          {PROJECT_OPTIONS.map(([v, l]) => (
-                            <li key={v}>
-                              <button
-                                type="button"
-                                className="dropdown-item small"
-                                onClick={() => onChange({ target: { name: "project_name", value: v } })}
-                              >
-                                {l}
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                        <datalist id="preset-projects-datalist">
-                          {PROJECT_OPTIONS.map(([v]) => (
-                            <option key={v} value={v} />
-                          ))}
-                        </datalist>
-                      </div>
+                      <EditableProjectSelect
+                        value={values[name]}
+                        onChange={onChange}
+                        options={PROJECT_OPTIONS}
+                      />
                     ) : type === "select" ? (
                       <select
                         id={`field-${name}`}
