@@ -281,8 +281,9 @@ def render_certificate_pdf(
 
     photo_w = 75
     photo_h = 92
-    photo_x = width - 72 - photo_w
-    photo_y = height - 150 if has_lh else height - 165
+    photo_margin_right = 36 if has_lh else 50
+    photo_x = width - photo_margin_right - photo_w
+    photo_y = height - 145 if has_lh else height - 165
 
     photo_reader = load_and_prepare_photo(photo_ref, media_folder, target_width=photo_w, target_height=photo_h)
     if photo_reader:
@@ -356,18 +357,23 @@ def render_certificate_pdf(
     c.setFont(regular, 13 if has_lh else 14)
     c.drawString(72, 205 if has_lh else 191, issue_date.strftime("%d/%m/%Y"))
     c.drawString(72, 185 if has_lh else 170, "Coimbatore")
-    c.drawRightString(width - 72, 215 if has_lh else 142, "Mrs. Lincy Karthipan")
+    note_text = "This is a digitally issued certificate and does not require a physical signature."
+    note_w = c.stringWidth(note_text, "Helvetica-Oblique", 7.5)
+    # Center axis for Managing Director signature block (center justified)
+    md_center_x = (width - photo_margin_right) - (note_w / 2) if has_lh else (width - 72) - (note_w / 2)
+
+    c.drawCentredString(md_center_x, 215 if has_lh else 142, "Mrs. Lincy Karthipan")
     c.setFont(regular, 11.5 if has_lh else 12)
-    c.drawRightString(width - 72, 198 if has_lh else 123, "Managing Director")
+    c.drawCentredString(md_center_x, 198 if has_lh else 123, "Managing Director")
 
     # Digital certificate disclaimer note below Managing Director
     c.saveState()
     c.setFont("Helvetica-Oblique", 7.5)
     c.setFillColorRGB(0.4, 0.45, 0.52)
-    c.drawRightString(
-        width - 72,
+    c.drawCentredString(
+        md_center_x,
         182 if has_lh else 105,
-        "This is a digitally issued certificate and does not require a physical signature.",
+        note_text,
     )
     c.restoreState()
 
