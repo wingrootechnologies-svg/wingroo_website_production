@@ -11,7 +11,6 @@ export const PROJECT_OPTIONS = [
   ["Cyber Security", "Cyber Security"],
   ["AWS", "AWS"],
   ["Gen AI", "Gen AI"],
-  ["__ADD_PROJECT__", "+ Add Project (Type Custom Project)"],
 ];
 
 export const BRANCH_OPTIONS = [
@@ -36,25 +35,10 @@ function getDurationOptions(currentVal) {
 }
 
 function getProjectOptions(currentVal) {
-  const base = [
-    ["Artificial Intelligence and Machine Learning", "Artificial Intelligence and Machine Learning"],
-    ["Data Analytics", "Data Analytics"],
-    ["Data Science and Machine Learning", "Data Science and Machine Learning"],
-    ["Prompt Engineering", "Prompt Engineering"],
-    ["Vibe Coding", "Vibe Coding"],
-    ["Cyber Security", "Cyber Security"],
-    ["AWS", "AWS"],
-    ["Gen AI", "Gen AI"],
-    ["__ADD_PROJECT__", "+ Add Project (Type Custom Project)"],
-  ];
-  if (!currentVal || currentVal === "__ADD_PROJECT__") return base;
-  const exists = base.some(([v]) => v.toLowerCase() === currentVal.toLowerCase());
-  if (exists) return base;
-  return [
-    ...base.filter(([v]) => v !== "__ADD_PROJECT__"),
-    [currentVal, `${currentVal} (Custom)`],
-    ["__ADD_PROJECT__", "+ Add Project (Type Custom Project)"],
-  ];
+  if (!currentVal) return PROJECT_OPTIONS;
+  const exists = PROJECT_OPTIONS.some(([v]) => v.toLowerCase() === currentVal.toLowerCase());
+  if (exists) return PROJECT_OPTIONS;
+  return [[currentVal, currentVal], ...PROJECT_OPTIONS];
 }
 
 function getBranchOptions(currentVal) {
@@ -115,33 +99,12 @@ function resizeImage(file, maxWidth = 900, maxHeight = 900, quality = 0.85) {
   });
 }
 
-export default function StudentFields({ values, onChange, account = false }) {
+export default function StudentFields({ values, onChange, account = false, isEdit = false }) {
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [cameraLoading, setCameraLoading] = useState(false);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
-
-  const standardProjects = [
-    "Artificial Intelligence and Machine Learning",
-    "Data Analytics",
-    "Data Science and Machine Learning",
-    "Prompt Engineering",
-    "Vibe Coding",
-    "Cyber Security",
-    "AWS",
-    "Gen AI",
-  ];
-
-  const isCustomInitially = Boolean(
-    values.project_name &&
-    values.project_name !== "__ADD_PROJECT__" &&
-    !standardProjects.some((p) => p.toLowerCase() === (values.project_name || "").toLowerCase())
-  );
-  const [isCustomProject, setIsCustomProject] = useState(isCustomInitially);
-  const [customProjectInput, setCustomProjectInput] = useState(
-    isCustomInitially ? values.project_name : ""
-  );
 
   useEffect(() => {
     return () => {
@@ -430,24 +393,6 @@ export default function StudentFields({ values, onChange, account = false }) {
           <div className="row g-3">
             {fields.map(([name, label, type, maxLength, placeholder]) => {
               const isProject = name === "project_name";
-              const fieldValue = isProject
-                ? isCustomProject
-                  ? "__ADD_PROJECT__"
-                  : values.project_name
-                : values[name];
-
-              const fieldOnChange = isProject
-                ? (e) => {
-                    const selectedVal = e.target.value;
-                    if (selectedVal === "__ADD_PROJECT__") {
-                      setIsCustomProject(true);
-                      onChange({ target: { name: "project_name", value: customProjectInput.trim() } });
-                    } else {
-                      setIsCustomProject(false);
-                      onChange(e);
-                    }
-                  }
-                : onChange;
 
               return (
                 <div key={name} className="col-12 col-md-6">
@@ -455,13 +400,58 @@ export default function StudentFields({ values, onChange, account = false }) {
                     <label className="form-label" htmlFor={`field-${name}`}>
                       {label} *
                     </label>
-                    {type === "select" ? (
+
+                    {isProject && isEdit ? (
+                      <div className="input-group">
+                        <input
+                          id={`field-${name}`}
+                          className="form-control"
+                          name={name}
+                          type="text"
+                          list="preset-projects-datalist"
+                          placeholder="Type project name or select from options"
+                          value={values[name] || ""}
+                          onChange={onChange}
+                          required
+                          maxLength={150}
+                          autoComplete="off"
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-outline-primary dropdown-toggle dropdown-toggle-split"
+                          data-bs-toggle="dropdown"
+                          aria-expanded="false"
+                          title="Click to view and choose from preset domains"
+                        >
+                          <span className="visually-hidden">Toggle Dropdown</span>
+                        </button>
+                        <ul className="dropdown-menu dropdown-menu-end shadow-sm" style={{ maxHeight: "250px", overflowY: "auto" }}>
+                          <li><h6 className="dropdown-header small fw-bold text-uppercase text-secondary">Standard Domains</h6></li>
+                          {PROJECT_OPTIONS.map(([v, l]) => (
+                            <li key={v}>
+                              <button
+                                type="button"
+                                className="dropdown-item small"
+                                onClick={() => onChange({ target: { name: "project_name", value: v } })}
+                              >
+                                {l}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                        <datalist id="preset-projects-datalist">
+                          {PROJECT_OPTIONS.map(([v]) => (
+                            <option key={v} value={v} />
+                          ))}
+                        </datalist>
+                      </div>
+                    ) : type === "select" ? (
                       <select
                         id={`field-${name}`}
                         className="form-select"
                         name={name}
-                        value={fieldValue || ""}
-                        onChange={fieldOnChange}
+                        value={values[name] || ""}
+                        onChange={onChange}
                         required
                       >
                         <option value="">Select…</option>
@@ -497,31 +487,6 @@ export default function StudentFields({ values, onChange, account = false }) {
                         pattern={name === "mobile_number" ? "[+]?[0-9]{10,15}" : undefined}
                         min={name === "end_date" ? values.start_date : undefined}
                       />
-                    )}
-
-                    {isProject && isCustomProject && (
-                      <div className="mt-2 p-2 bg-light rounded border border-primary border-opacity-50 shadow-sm">
-                        <label className="form-label small fw-semibold text-primary mb-1">
-                          <i className="bi bi-pencil-square me-1"></i> Type Custom Project Name <span className="text-danger">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          className="form-control form-control-sm"
-                          placeholder="e.g. Full Stack Web Development, Cloud Computing..."
-                          value={customProjectInput}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setCustomProjectInput(val);
-                            onChange({ target: { name: "project_name", value: val } });
-                          }}
-                          maxLength={150}
-                          autoFocus
-                          required
-                        />
-                        <small className="form-text text-muted" style={{ fontSize: "11px" }}>
-                          Enter the custom project or domain title you will be working on.
-                        </small>
-                      </div>
                     )}
                   </div>
                 </div>

@@ -139,8 +139,8 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
     if (!regValues.email?.trim()) return setRegError("Please enter your email address.");
     if (!regValues.password || regValues.password.length < 6) return setRegError("Password must be at least 6 characters.");
     if (regValues.password !== regValues.confirm_password) return setRegError("Passwords do not match.");
-    if (!regValues.project_name?.trim() || regValues.project_name === "__ADD_PROJECT__") {
-      return setRegError("Please enter your project / domain name.");
+    if (!regValues.project_name?.trim()) {
+      return setRegError("Please select your project / domain.");
     }
 
     const candType = regValues.candidate_type || "COLLEGE_INTERN";
@@ -489,6 +489,7 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
                       setRegValues((prev) => ({ ...prev, [e.target.name]: e.target.value }))
                     }
                     account={true}
+                    isEdit={false}
                   />
 
                   <div className="mt-4 pt-3 border-top d-flex flex-column gap-2">

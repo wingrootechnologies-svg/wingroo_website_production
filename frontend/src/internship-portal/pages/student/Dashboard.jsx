@@ -223,6 +223,7 @@ export default function StudentDashboard() {
                 setEditValues((prev) => ({ ...prev, [e.target.name]: e.target.value }))
               }
               account={false}
+              isEdit={true}
             />
 
             <div className="mt-4 pt-3 border-top d-flex gap-2">
