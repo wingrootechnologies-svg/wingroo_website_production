@@ -1,3 +1,4 @@
+import os
 from datetime import date
 from io import BytesIO
 from pathlib import Path
@@ -170,12 +171,50 @@ def get_fonts():
     return "Times-Roman", "Times-Bold"
 
 
+def get_letterhead_path():
+    candidate_paths = []
+    if current_app and current_app.config.get("ASSETS_FOLDER"):
+        candidate_paths.append(Path(current_app.config["ASSETS_FOLDER"]) / "wingroo_official_letterhead.pdf")
+    candidate_paths.extend([
+        Path("assets/wingroo_official_letterhead.pdf"),
+        Path("backend/assets/wingroo_official_letterhead.pdf"),
+        Path(__file__).resolve().parent.parent / "assets" / "wingroo_official_letterhead.pdf",
+    ])
+    for p in candidate_paths:
+        if p.exists() and p.is_file():
+            return str(p)
+    return None
+
+
+def apply_letterhead(content_pdf_bytes):
+    lh_path = get_letterhead_path()
+    if not lh_path or not os.path.exists(lh_path):
+        return content_pdf_bytes
+    try:
+        import pypdf
+        content_reader = pypdf.PdfReader(BytesIO(content_pdf_bytes))
+        writer = pypdf.PdfWriter()
+        for page in content_reader.pages:
+            lh_reader = pypdf.PdfReader(lh_path)
+            bg_page = lh_reader.pages[0]
+            page.merge_page(bg_page, over=False)
+            writer.add_page(page)
+        out_buf = BytesIO()
+        writer.write(out_buf)
+        return out_buf.getvalue()
+    except Exception as e:
+        print(f"Error applying letterhead: {e}")
+        return content_pdf_bytes
+
+
 def render_certificate_pdf(
     data, issue_date, certificate_id="PREVIEW", verification_url=None, mode="DIGITAL_CERTIFICATE"
 ):
     """
     Render high-quality A4 PDF certificate with ReportLab.
+    When official Wingroo letterhead is present, overlays contents cleanly on it.
     """
+    has_lh = get_letterhead_path() is not None
     output = BytesIO()
     c = canvas.Canvas(output, pagesize=A4)
     c.setTitle(f"Wingroo Internship Certificate - {certificate_id}")
@@ -183,12 +222,12 @@ def render_certificate_pdf(
     width, height = A4
     regular, bold = get_fonts()
 
-    # Draw logo
     assets_dir = Path(current_app.config.get("ASSETS_FOLDER", "assets")) if current_app else Path("assets")
     if not assets_dir.exists():
         assets_dir = Path(__file__).resolve().parent.parent / "assets"
 
-    if mode == "DIGITAL_CERTIFICATE":
+    # Draw logo only if official letterhead is absent (letterhead already has the official logo at top-left)
+    if not has_lh and mode == "DIGITAL_CERTIFICATE":
         logo = assets_dir / "WINGROO.jpeg"
         if logo.exists():
             c.drawImage(
@@ -201,31 +240,32 @@ def render_certificate_pdf(
                 mask="auto",
             )
 
-    # Draw Central Wingroo Logo Watermark
-    wm_logo = assets_dir / "wingroo_letterhead_logo.png"
-    if not wm_logo.exists():
-        wm_logo = assets_dir / "WINGROO.jpeg"
-    if wm_logo.exists():
-        c.saveState()
-        try:
-            c.setFillAlpha(0.075)
-            c.setStrokeAlpha(0.075)
-        except Exception:
-            pass
-        wm_w = 350
-        wm_h = 160
-        wm_x = (width - wm_w) / 2
-        wm_y = (height - wm_h) / 2 - 35
-        c.drawImage(
-            str(wm_logo),
-            wm_x,
-            wm_y,
-            width=wm_w,
-            height=wm_h,
-            preserveAspectRatio=True,
-            mask="auto",
-        )
-        c.restoreState()
+    # Draw Central Wingroo Logo Watermark only if official letterhead is absent (letterhead already has watermark)
+    if not has_lh:
+        wm_logo = assets_dir / "wingroo_letterhead_logo.png"
+        if not wm_logo.exists():
+            wm_logo = assets_dir / "WINGROO.jpeg"
+        if wm_logo.exists():
+            c.saveState()
+            try:
+                c.setFillAlpha(0.075)
+                c.setStrokeAlpha(0.075)
+            except Exception:
+                pass
+            wm_w = 350
+            wm_h = 160
+            wm_x = (width - wm_w) / 2
+            wm_y = (height - wm_h) / 2 - 35
+            c.drawImage(
+                str(wm_logo),
+                wm_x,
+                wm_y,
+                width=wm_w,
+                height=wm_h,
+                preserveAspectRatio=True,
+                mask="auto",
+            )
+            c.restoreState()
 
     # Draw Candidate Photo (Top Right Corner)
     media_folder = current_app.config.get("MEDIA_FOLDER") if current_app else None
@@ -242,7 +282,7 @@ def render_certificate_pdf(
     photo_w = 75
     photo_h = 92
     photo_x = width - 72 - photo_w
-    photo_y = height - 165
+    photo_y = height - 150 if has_lh else height - 165
 
     photo_reader = load_and_prepare_photo(photo_ref, media_folder, target_width=photo_w, target_height=photo_h)
     if photo_reader:
@@ -287,36 +327,38 @@ def render_certificate_pdf(
         c.restoreState()
 
     c.setFont(bold, 16)
-    c.drawCentredString(width / 2, height - 213, "TO WHOMSOEVER IT MAY CONCERN")
+    c.drawCentredString(width / 2, height - 195 if has_lh else height - 213, "TO WHOMSOEVER IT MAY CONCERN")
 
     text = certificate_paragraphs(data)
-    for size in [14, 13.5, 13, 12.5, 12]:
+    sizes = [13.5, 13, 12.5, 12, 11.5] if has_lh else [14, 13.5, 13, 12.5, 12]
+    max_text_h = 330 if has_lh else 355
+    for size in sizes:
         style = ParagraphStyle(
             "body",
             fontName=regular,
             fontSize=size,
-            leading=size * 1.28,
+            leading=size * (1.32 if has_lh else 1.28),
             alignment=TA_JUSTIFY,
             firstLineIndent=36,
         )
         blocks = [Paragraph(t, style) for t in text]
         heights = [block.wrap(width - 144, height)[1] for block in blocks]
-        if sum(heights) + 14 * (len(blocks) - 1) <= 355:
+        if sum(heights) + 14 * (len(blocks) - 1) <= max_text_h:
             break
     else:
         raise ValueError("Certificate text is too long for one page. Please shorten name or project title.")
 
-    y = height - 247
+    y = height - 235 if has_lh else height - 247
     for block, block_height in zip(blocks, heights):
         block.drawOn(c, 72, y - block_height)
         y -= block_height + 14
 
-    c.setFont(regular, 14)
-    c.drawString(72, 191, issue_date.strftime("%d/%m/%Y"))
-    c.drawString(72, 170, "Coimbatore")
-    c.drawRightString(width - 72, 142, "Mrs. Lincy Karthipan")
-    c.setFont(regular, 12)
-    c.drawRightString(width - 72, 123, "Managing Director")
+    c.setFont(regular, 13 if has_lh else 14)
+    c.drawString(72, 205 if has_lh else 191, issue_date.strftime("%d/%m/%Y"))
+    c.drawString(72, 185 if has_lh else 170, "Coimbatore")
+    c.drawRightString(width - 72, 215 if has_lh else 142, "Mrs. Lincy Karthipan")
+    c.setFont(regular, 11.5 if has_lh else 12)
+    c.drawRightString(width - 72, 198 if has_lh else 123, "Managing Director")
 
     # Digital certificate disclaimer note below Managing Director
     c.saveState()
@@ -324,27 +366,56 @@ def render_certificate_pdf(
     c.setFillColorRGB(0.4, 0.45, 0.52)
     c.drawRightString(
         width - 72,
-        105,
+        182 if has_lh else 105,
         "This is a digitally issued certificate and does not require a physical signature.",
     )
     c.restoreState()
 
     # QR Code
-    if verification_url:
-        qr = qrcode.make(verification_url, box_size=8, border=4)
-        image = BytesIO()
-        qr.save(image, format="PNG")
-        image.seek(0)
-        c.drawImage(ImageReader(image), 72, 63, width=76, height=76)
-    else:
-        c.setStrokeColorRGB(0.6, 0.6, 0.6)
-        c.rect(76, 67, 68, 68)
-        c.setFont("Helvetica", 9)
-        c.drawCentredString(110, 100, "QR preview")
+    if has_lh:
+        # On letterhead, place QR code neatly on the left above the bottom ribbon
+        qr_y = 75
+        qr_w = 65
+        if verification_url:
+            qr = qrcode.make(verification_url, box_size=8, border=2)
+            image = BytesIO()
+            qr.save(image, format="PNG")
+            image.seek(0)
+            c.drawImage(ImageReader(image), 72, qr_y, width=qr_w, height=qr_w)
+        else:
+            c.setStrokeColorRGB(0.6, 0.6, 0.6)
+            c.rect(72, qr_y, qr_w, qr_w)
+            c.setFont("Helvetica", 8)
+            c.drawCentredString(72 + qr_w / 2, qr_y + qr_w / 2, "QR preview")
 
-    c.setFont("Helvetica", 8)
-    c.drawString(72, 52, "Scan to Verify")
-    c.drawRightString(width - 72, 52, f"Certificate ID: {certificate_id}")
+        c.setFont("Helvetica-Bold", 8)
+        c.setFillColorRGB(0.15, 0.2, 0.25)
+        c.drawString(72, qr_y - 13, "Scan to Verify")
+        c.setFont("Helvetica", 7.5)
+        c.setFillColorRGB(0.35, 0.4, 0.45)
+        c.drawString(72, qr_y - 25, f"Certificate ID: {certificate_id}")
+    else:
+        if verification_url:
+            qr = qrcode.make(verification_url, box_size=8, border=4)
+            image = BytesIO()
+            qr.save(image, format="PNG")
+            image.seek(0)
+            c.drawImage(ImageReader(image), 72, 63, width=76, height=76)
+        else:
+            c.setStrokeColorRGB(0.6, 0.6, 0.6)
+            c.rect(76, 67, 68, 68)
+            c.setFont("Helvetica", 9)
+            c.drawCentredString(110, 100, "QR preview")
+
+        c.setFont("Helvetica", 8)
+        c.drawString(72, 52, "Scan to Verify")
+        c.drawRightString(width - 72, 52, f"Certificate ID: {certificate_id}")
+
     c.showPage()
     c.save()
-    return output.getvalue()
+    raw_bytes = output.getvalue()
+
+    if has_lh:
+        raw_bytes = apply_letterhead(raw_bytes)
+
+    return raw_bytes
