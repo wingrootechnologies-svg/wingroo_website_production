@@ -556,7 +556,8 @@ def render_appointment_letter_pdf(data):
     story.append(Paragraph(
         "<b>HR Department</b><br/>"
         "Wingroo Technologies<br/>"
-        "<font color='#0284c7'>hr@wingrootechnologies.com</font> &nbsp;|&nbsp; +91 96267 79609",
+        "<font color='#0284c7'>hr@wingrootechnologies.com</font><br/>"
+        "+91 96267 79609",
         signoff_style
     ))
 
