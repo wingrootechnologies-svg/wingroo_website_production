@@ -220,10 +220,12 @@ export async function pdfBlob(path) {
 export async function downloadCertificate(cert) {
   const blob = await pdfBlob(`/certificates/${cert.id}/download/`);
   const url = URL.createObjectURL(blob);
+  const rawName = cert.student_name || cert.candidate_name || cert.full_name || "";
+  const safeName = rawName.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "");
   const a = document.createElement("a");
   a.style.display = "none";
   a.href = url;
-  a.download = `${cert.certificate_id}.pdf`;
+  a.download = safeName ? `Certificate_${safeName}.pdf` : `Certificate_${cert.certificate_id}.pdf`;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => {

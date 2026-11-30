@@ -55,10 +55,11 @@ export default function StudentDashboard() {
     try {
       const blob = await fetchAppointmentLetterBlob();
       const url = URL.createObjectURL(blob);
-      const safeName = (data?.full_name || "Candidate").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const rawName = data?.full_name || "Candidate";
+      const safeName = rawName.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "");
       const link = document.createElement("a");
       link.href = url;
-      link.download = `Wingroo_Appointment_Letter_${safeName}.pdf`;
+      link.download = safeName ? `Appointment_Letter_${safeName}.pdf` : "Appointment_Letter.pdf";
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);

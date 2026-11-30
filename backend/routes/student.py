@@ -139,9 +139,12 @@ def appointment_letter():
         pdf_bytes = render_appointment_letter_pdf(candidate_data)
 
         safe_name = "".join(c for c in user.full_name if c.isalnum() or c in (" ", "_", "-")).strip().replace(" ", "_")
+        while "__" in safe_name:
+            safe_name = safe_name.replace("__", "_")
+        filename = f"Appointment_Letter_{safe_name}.pdf" if safe_name else "Appointment_Letter.pdf"
         response = make_response(pdf_bytes)
         response.headers["Content-Type"] = "application/pdf"
-        response.headers["Content-Disposition"] = f'inline; filename="Wingroo_Appointment_Letter_{safe_name}.pdf"'
+        response.headers["Content-Disposition"] = f'inline; filename="{filename}"'
         return response
     except Exception as e:
         return jsonify({"detail": f"Failed to generate appointment letter PDF: {str(e)}"}), 500

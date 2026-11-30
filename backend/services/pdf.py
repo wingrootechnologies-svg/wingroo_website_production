@@ -186,7 +186,7 @@ def get_letterhead_path():
     return None
 
 
-def apply_letterhead(content_pdf_bytes):
+def apply_letterhead(content_pdf_bytes, title=None):
     lh_path = get_letterhead_path()
     if not lh_path or not os.path.exists(lh_path):
         return content_pdf_bytes
@@ -199,6 +199,16 @@ def apply_letterhead(content_pdf_bytes):
             bg_page = lh_reader.pages[0]
             page.merge_page(bg_page, over=False)
             writer.add_page(page)
+
+        # Set metadata title for professional browser tab viewing & saving
+        metadata = {}
+        if content_reader.metadata and content_reader.metadata.title:
+            metadata["/Title"] = content_reader.metadata.title
+        if title:
+            metadata["/Title"] = title
+        metadata["/Author"] = "Wingroo Technologies"
+        writer.add_metadata(metadata)
+
         out_buf = BytesIO()
         writer.write(out_buf)
         return out_buf.getvalue()
@@ -215,10 +225,17 @@ def render_certificate_pdf(
     When official Wingroo letterhead is present, overlays contents cleanly on it.
     """
     has_lh = get_letterhead_path() is not None
+
+    student_name = data.get("student_name") or data.get("name") or "Candidate"
+    safe_name = "".join(c for c in student_name if c.isalnum() or c in (" ", "_", "-")).strip().replace(" ", "_")
+    while "__" in safe_name:
+        safe_name = safe_name.replace("__", "_")
+    doc_title = f"Certificate_{safe_name}" if safe_name else f"Certificate_{certificate_id}"
+
     output = BytesIO()
     c = canvas.Canvas(output, pagesize=A4)
-    c.setTitle(f"Wingroo Internship Certificate - {certificate_id}")
-    c.setAuthor("Wingroo")
+    c.setTitle(doc_title)
+    c.setAuthor("Wingroo Technologies")
     width, height = A4
     regular, bold = get_fonts()
 
@@ -422,6 +439,6 @@ def render_certificate_pdf(
     raw_bytes = output.getvalue()
 
     if has_lh:
-        raw_bytes = apply_letterhead(raw_bytes)
+        raw_bytes = apply_letterhead(raw_bytes, title=doc_title)
 
     return raw_bytes

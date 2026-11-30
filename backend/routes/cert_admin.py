@@ -453,9 +453,15 @@ def preview(pk):
     data = snapshot_data(internship)
     pdf_bytes = render_certificate_pdf(data, date.today(), certificate_id="PREVIEW")
 
+    student_name = data.get("student_name") or "Candidate"
+    safe_name = "".join(c for c in student_name if c.isalnum() or c in (" ", "_", "-")).strip().replace(" ", "_")
+    while "__" in safe_name:
+        safe_name = safe_name.replace("__", "_")
+    preview_filename = f"Certificate_Preview_{safe_name}.pdf" if safe_name else "Certificate_Preview.pdf"
+
     response = make_response(pdf_bytes)
     response.headers["Content-Type"] = "application/pdf"
-    response.headers["Content-Disposition"] = 'inline; filename="certificate-preview.pdf"'
+    response.headers["Content-Disposition"] = f'inline; filename="{preview_filename}"'
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -576,9 +582,12 @@ def admin_appointment_letter(pk):
         pdf_bytes = render_appointment_letter_pdf(candidate_data)
 
         safe_name = "".join(c for c in user.full_name if c.isalnum() or c in (" ", "_", "-")).strip().replace(" ", "_")
+        while "__" in safe_name:
+            safe_name = safe_name.replace("__", "_")
+        appt_filename = f"Appointment_Letter_{safe_name}.pdf" if safe_name else "Appointment_Letter.pdf"
         response = make_response(pdf_bytes)
         response.headers["Content-Type"] = "application/pdf"
-        response.headers["Content-Disposition"] = f'inline; filename="Wingroo_Appointment_Letter_{safe_name}.pdf"'
+        response.headers["Content-Disposition"] = f'inline; filename="{appt_filename}"'
         return response
     except Exception as e:
         return jsonify({"detail": f"Failed to generate appointment letter PDF: {str(e)}"}), 500

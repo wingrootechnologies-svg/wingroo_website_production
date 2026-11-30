@@ -248,12 +248,28 @@ def download_certificate(pk):
     if not os.path.isfile(pdf_path):
         return jsonify({"detail": "Certificate file not found on disk."}), 404
 
+    student_name = ""
+    if cert.internship and cert.internship.student:
+        student_name = cert.internship.student.full_name or ""
+    elif cert.student:
+        student_name = cert.student.full_name or ""
+    elif cert.snapshot and cert.snapshot.get("student_name"):
+        student_name = cert.snapshot.get("student_name")
+
+    safe_name = "".join(c for c in student_name if c.isalnum() or c in (" ", "_", "-")).strip().replace(" ", "_")
+    while "__" in safe_name:
+        safe_name = safe_name.replace("__", "_")
+    download_filename = f"Certificate_{safe_name}.pdf" if safe_name else f"Certificate_{cert.certificate_id}.pdf"
+
+    is_view = request.args.get("view") == "1" or request.args.get("inline") == "1"
     response = send_file(
         pdf_path,
-        as_attachment=True,
-        download_name=f"{cert.certificate_id}.pdf",
+        as_attachment=not is_view,
+        download_name=download_filename,
         mimetype="application/pdf",
     )
+    disposition = "inline" if is_view else "attachment"
+    response.headers["Content-Disposition"] = f'{disposition}; filename="{download_filename}"'
     response.headers["Cache-Control"] = "no-store"
     return response
 

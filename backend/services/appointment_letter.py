@@ -120,7 +120,7 @@ def get_letterhead_path():
     return None
 
 
-def apply_letterhead(content_pdf_bytes):
+def apply_letterhead(content_pdf_bytes, title=None):
     lh_path = get_letterhead_path()
     if not lh_path or not os.path.exists(lh_path):
         return content_pdf_bytes
@@ -133,6 +133,16 @@ def apply_letterhead(content_pdf_bytes):
             bg_page = lh_reader.pages[0]
             page.merge_page(bg_page, over=False)
             writer.add_page(page)
+
+        # Set metadata title for professional browser tab viewing & saving
+        metadata = {}
+        if content_reader.metadata and content_reader.metadata.title:
+            metadata["/Title"] = content_reader.metadata.title
+        if title:
+            metadata["/Title"] = title
+        metadata["/Author"] = "Wingroo Technologies"
+        writer.add_metadata(metadata)
+
         out_buf = BytesIO()
         writer.write(out_buf)
         return out_buf.getvalue()
@@ -226,6 +236,12 @@ def render_appointment_letter_pdf(data):
     left_margin = 40 if has_lh else 36
     right_margin = 40 if has_lh else 36
 
+    candidate_name = data.get("name") or data.get("full_name") or "Candidate"
+    safe_name = "".join(c for c in candidate_name if c.isalnum() or c in (" ", "_", "-")).strip().replace(" ", "_")
+    while "__" in safe_name:
+        safe_name = safe_name.replace("__", "_")
+    doc_title = f"Appointment_Letter_{safe_name}" if safe_name else "Appointment_Letter"
+
     buffer = BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -234,6 +250,8 @@ def render_appointment_letter_pdf(data):
         rightMargin=right_margin,
         topMargin=top_margin,
         bottomMargin=bottom_margin,
+        title=doc_title,
+        author="Wingroo Technologies",
     )
 
     styles = getSampleStyleSheet()
@@ -572,6 +590,6 @@ def render_appointment_letter_pdf(data):
     buffer.close()
 
     if has_lh:
-        pdf_bytes = apply_letterhead(pdf_bytes)
+        pdf_bytes = apply_letterhead(pdf_bytes, title=doc_title)
 
     return pdf_bytes

@@ -589,7 +589,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
     }
   };
 
-  const handleDownloadIssuedPdf = async (certId, certSerial) => {
+  const handleDownloadIssuedPdf = async (certId, certSerial, studentName) => {
     try {
       const res = await fetch(`${API_BASE}/api/certificates/${certId}/download/`, {
         headers: { 'Authorization': 'Bearer wingroo-admin-session-token' }
@@ -597,9 +597,11 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
       if (!res.ok) throw new Error('Download failed');
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
+      const rawName = studentName || "";
+      const safeName = rawName.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "");
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${certSerial}.pdf`;
+      a.download = safeName ? `Certificate_${safeName}.pdf` : `Certificate_${certSerial}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -2139,7 +2141,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                                       {st.certificate && (
                                         <button 
                                           type="button" 
-                                          onClick={() => handleDownloadIssuedPdf(st.certificate.id, st.certificate.certificate_id)}
+                                          onClick={() => handleDownloadIssuedPdf(st.certificate.id, st.certificate.certificate_id, st.full_name)}
                                           className="action-pill-btn action-email"
                                           style={{ fontSize: '0.72rem', padding: '3px 8px' }}
                                         >
@@ -2292,7 +2294,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                                   <div className="table-actions-cell" style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
                                     <button 
                                       type="button" 
-                                      onClick={() => handleDownloadIssuedPdf(cert.id, cert.certificate_id)}
+                                      onClick={() => handleDownloadIssuedPdf(cert.id, cert.certificate_id, cert.student_name)}
                                       className="action-pill-btn action-email"
                                       style={{ fontSize: '0.72rem', padding: '3px 8px' }}
                                       title="Download PDF"
