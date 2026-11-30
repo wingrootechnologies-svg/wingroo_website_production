@@ -11,6 +11,7 @@ export const PROJECT_OPTIONS = [
   ["Cyber Security", "Cyber Security"],
   ["AWS", "AWS"],
   ["Gen AI", "Gen AI"],
+  ["__ADD_PROJECT__", "+ Add Project (Type Custom Project)"],
 ];
 
 export const BRANCH_OPTIONS = [
@@ -35,10 +36,25 @@ function getDurationOptions(currentVal) {
 }
 
 function getProjectOptions(currentVal) {
-  if (!currentVal) return PROJECT_OPTIONS;
-  const exists = PROJECT_OPTIONS.some(([v]) => v.toLowerCase() === currentVal.toLowerCase());
-  if (exists) return PROJECT_OPTIONS;
-  return [[currentVal, currentVal], ...PROJECT_OPTIONS];
+  const base = [
+    ["Artificial Intelligence and Machine Learning", "Artificial Intelligence and Machine Learning"],
+    ["Data Analytics", "Data Analytics"],
+    ["Data Science and Machine Learning", "Data Science and Machine Learning"],
+    ["Prompt Engineering", "Prompt Engineering"],
+    ["Vibe Coding", "Vibe Coding"],
+    ["Cyber Security", "Cyber Security"],
+    ["AWS", "AWS"],
+    ["Gen AI", "Gen AI"],
+    ["__ADD_PROJECT__", "+ Add Project (Type Custom Project)"],
+  ];
+  if (!currentVal || currentVal === "__ADD_PROJECT__") return base;
+  const exists = base.some(([v]) => v.toLowerCase() === currentVal.toLowerCase());
+  if (exists) return base;
+  return [
+    ...base.filter(([v]) => v !== "__ADD_PROJECT__"),
+    [currentVal, `${currentVal} (Custom)`],
+    ["__ADD_PROJECT__", "+ Add Project (Type Custom Project)"],
+  ];
 }
 
 function getBranchOptions(currentVal) {
@@ -105,6 +121,27 @@ export default function StudentFields({ values, onChange, account = false }) {
   const [cameraLoading, setCameraLoading] = useState(false);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
+
+  const standardProjects = [
+    "Artificial Intelligence and Machine Learning",
+    "Data Analytics",
+    "Data Science and Machine Learning",
+    "Prompt Engineering",
+    "Vibe Coding",
+    "Cyber Security",
+    "AWS",
+    "Gen AI",
+  ];
+
+  const isCustomInitially = Boolean(
+    values.project_name &&
+    values.project_name !== "__ADD_PROJECT__" &&
+    !standardProjects.some((p) => p.toLowerCase() === (values.project_name || "").toLowerCase())
+  );
+  const [isCustomProject, setIsCustomProject] = useState(isCustomInitially);
+  const [customProjectInput, setCustomProjectInput] = useState(
+    isCustomInitially ? values.project_name : ""
+  );
 
   useEffect(() => {
     return () => {
@@ -336,7 +373,6 @@ export default function StudentFields({ values, onChange, account = false }) {
         ["duration", "Internship Program Duration", "select", 60, "Select duration"],
         ["branch", "Branch / Location", "select", 50, "Select branch"],
         ["start_date", "Start Date (Joining Date)", "date", null, ""],
-        ["reporting_time", "Reporting Time", "time", null, "Select reporting time"],
       ],
     },
   ];
@@ -392,34 +428,105 @@ export default function StudentFields({ values, onChange, account = false }) {
             {title}
           </h2>
           <div className="row g-3">
-            {fields.map(([name, label, type, maxLength, placeholder]) => (
-              <Field
-                key={name}
-                name={name}
-                label={label}
-                type={type === "select" ? "text" : type}
-                maxLength={maxLength}
-                placeholder={placeholder}
-                value={values[name]}
-                onChange={onChange}
-                options={
-                  name === "gender"
-                    ? [
-                        ["FEMALE", "Female"],
-                        ["MALE", "Male"],
-                      ]
-                    : name === "project_name"
-                    ? getProjectOptions(values[name])
-                    : name === "duration"
-                    ? getDurationOptions(values[name])
-                    : name === "branch"
-                    ? getBranchOptions(values[name])
-                    : undefined
-                }
-                pattern={name === "mobile_number" ? "[+]?[0-9]{10,15}" : undefined}
-                min={name === "end_date" ? values.start_date : undefined}
-              />
-            ))}
+            {fields.map(([name, label, type, maxLength, placeholder]) => {
+              const isProject = name === "project_name";
+              const fieldValue = isProject
+                ? isCustomProject
+                  ? "__ADD_PROJECT__"
+                  : values.project_name
+                : values[name];
+
+              const fieldOnChange = isProject
+                ? (e) => {
+                    const selectedVal = e.target.value;
+                    if (selectedVal === "__ADD_PROJECT__") {
+                      setIsCustomProject(true);
+                      onChange({ target: { name: "project_name", value: customProjectInput.trim() } });
+                    } else {
+                      setIsCustomProject(false);
+                      onChange(e);
+                    }
+                  }
+                : onChange;
+
+              return (
+                <div key={name} className="col-12 col-md-6">
+                  <div className="d-flex flex-column h-100">
+                    <label className="form-label" htmlFor={`field-${name}`}>
+                      {label} *
+                    </label>
+                    {type === "select" ? (
+                      <select
+                        id={`field-${name}`}
+                        className="form-select"
+                        name={name}
+                        value={fieldValue || ""}
+                        onChange={fieldOnChange}
+                        required
+                      >
+                        <option value="">Select…</option>
+                        {(name === "gender"
+                          ? [
+                              ["FEMALE", "Female"],
+                              ["MALE", "Male"],
+                            ]
+                          : name === "project_name"
+                          ? getProjectOptions(values[name])
+                          : name === "duration"
+                          ? getDurationOptions(values[name])
+                          : name === "branch"
+                          ? getBranchOptions(values[name])
+                          : []
+                        ).map(([v, l]) => (
+                          <option key={v} value={v}>
+                            {l}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        id={`field-${name}`}
+                        className="form-control"
+                        name={name}
+                        type={type}
+                        placeholder={placeholder}
+                        value={values[name] || ""}
+                        onChange={onChange}
+                        required
+                        maxLength={maxLength}
+                        pattern={name === "mobile_number" ? "[+]?[0-9]{10,15}" : undefined}
+                        min={name === "end_date" ? values.start_date : undefined}
+                      />
+                    )}
+
+                    {isProject && isCustomProject && (
+                      <div className="mt-2 p-2 bg-light rounded border border-primary border-opacity-50 shadow-sm">
+                        <label className="form-label small fw-semibold text-primary mb-1">
+                          <i className="bi bi-pencil-square me-1"></i> Type Custom Project Name <span className="text-danger">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          className="form-control form-control-sm"
+                          placeholder="e.g. Full Stack Web Development, Cloud Computing..."
+                          value={customProjectInput}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCustomProjectInput(val);
+                            onChange({ target: { name: "project_name", value: val } });
+                          }}
+                          maxLength={150}
+                          autoFocus
+                          required
+                        />
+                        <small className="form-text text-muted" style={{ fontSize: "11px" }}>
+                          Enter the custom project or domain title you will be working on.
+                        </small>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
 
             {index === 2 && (
               <div className="col-12 col-md-6">

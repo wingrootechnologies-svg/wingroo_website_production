@@ -184,8 +184,11 @@ def render_certificate_pdf(
     regular, bold = get_fonts()
 
     # Draw logo
+    assets_dir = Path(current_app.config.get("ASSETS_FOLDER", "assets")) if current_app else Path("assets")
+    if not assets_dir.exists():
+        assets_dir = Path(__file__).resolve().parent.parent / "assets"
+
     if mode == "DIGITAL_CERTIFICATE":
-        assets_dir = Path(current_app.config["ASSETS_FOLDER"])
         logo = assets_dir / "WINGROO.jpeg"
         if logo.exists():
             c.drawImage(
@@ -197,6 +200,32 @@ def render_certificate_pdf(
                 preserveAspectRatio=True,
                 mask="auto",
             )
+
+    # Draw Central Wingroo Logo Watermark
+    wm_logo = assets_dir / "wingroo_letterhead_logo.png"
+    if not wm_logo.exists():
+        wm_logo = assets_dir / "WINGROO.jpeg"
+    if wm_logo.exists():
+        c.saveState()
+        try:
+            c.setFillAlpha(0.075)
+            c.setStrokeAlpha(0.075)
+        except Exception:
+            pass
+        wm_w = 350
+        wm_h = 160
+        wm_x = (width - wm_w) / 2
+        wm_y = (height - wm_h) / 2 - 35
+        c.drawImage(
+            str(wm_logo),
+            wm_x,
+            wm_y,
+            width=wm_w,
+            height=wm_h,
+            preserveAspectRatio=True,
+            mask="auto",
+        )
+        c.restoreState()
 
     # Draw Candidate Photo (Top Right Corner)
     media_folder = current_app.config.get("MEDIA_FOLDER") if current_app else None

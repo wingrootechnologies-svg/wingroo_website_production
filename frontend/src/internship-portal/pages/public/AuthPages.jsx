@@ -35,7 +35,6 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
     project_name: "Artificial Intelligence and Machine Learning",
     duration: "15 Days Internship Program",
     branch: "100ft",
-    reporting_time: "11:00",
     internship_mode: "Offline",
   });
   const [regBusy, setRegBusy] = useState(false);
@@ -140,6 +139,9 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
     if (!regValues.email?.trim()) return setRegError("Please enter your email address.");
     if (!regValues.password || regValues.password.length < 6) return setRegError("Password must be at least 6 characters.");
     if (regValues.password !== regValues.confirm_password) return setRegError("Passwords do not match.");
+    if (!regValues.project_name?.trim() || regValues.project_name === "__ADD_PROJECT__") {
+      return setRegError("Please enter your project / domain name.");
+    }
 
     const candType = regValues.candidate_type || "COLLEGE_INTERN";
     if (!regValues.college_id_card) {

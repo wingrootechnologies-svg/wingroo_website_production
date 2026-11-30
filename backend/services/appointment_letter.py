@@ -138,6 +138,37 @@ class AppointmentCanvas(canvas.Canvas):
         self.restoreState()
 
 
+def draw_appointment_watermark(canvas_obj, doc):
+    """Draw subtle Wingroo logo watermark in the center of the page behind content"""
+    assets_dir = Path(current_app.config.get("ASSETS_FOLDER", "assets")) if current_app else Path("assets")
+    if not assets_dir.exists():
+        assets_dir = Path(__file__).resolve().parent.parent / "assets"
+    logo_path = assets_dir / "wingroo_letterhead_logo.png"
+    if not logo_path.exists():
+        logo_path = assets_dir / "WINGROO.jpeg"
+    if logo_path.exists():
+        canvas_obj.saveState()
+        try:
+            canvas_obj.setFillAlpha(0.065)
+            canvas_obj.setStrokeAlpha(0.065)
+        except Exception:
+            pass
+        wm_w = 360
+        wm_h = 160
+        wm_x = (A4[0] - wm_w) / 2
+        wm_y = (A4[1] - wm_h) / 2
+        canvas_obj.drawImage(
+            str(logo_path),
+            wm_x,
+            wm_y,
+            width=wm_w,
+            height=wm_h,
+            preserveAspectRatio=True,
+            mask="auto",
+        )
+        canvas_obj.restoreState()
+
+
 def render_appointment_letter_pdf(data):
     """
     Renders high-quality corporate Appointment Letter in PDF format with Wingroo logo.
@@ -478,7 +509,12 @@ def render_appointment_letter_pdf(data):
     ))
 
     # Build document
-    doc.build(story, canvasmaker=AppointmentCanvas)
+    doc.build(
+        story,
+        canvasmaker=AppointmentCanvas,
+        onFirstPage=draw_appointment_watermark,
+        onLaterPages=draw_appointment_watermark,
+    )
     pdf_bytes = buffer.getvalue()
     buffer.close()
     return pdf_bytes

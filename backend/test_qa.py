@@ -237,7 +237,94 @@ class BackendQATestCase(unittest.TestCase):
 
         # Cleanup
         with self.app.app_context():
-            u = User.query.get(user_id)
+            u = db.session.get(User, user_id) if hasattr(db.session, "get") else User.query.get(user_id)
+            if u:
+                db.session.delete(u)
+                db.session.commit()
+
+    def test_15_watermark_in_appointment_letter_and_certificate(self):
+        """QA Test: Wingroo logo watermark renders in appointment letter and certificate PDFs"""
+        from services.appointment_letter import render_appointment_letter_pdf
+        from services.pdf import render_certificate_pdf
+        from datetime import date
+
+        letter_data = {
+            "name": "Watermark Tester",
+            "email": "wm@test.com",
+            "project_name": "Full Stack Web Development",
+            "duration": "1 Month Internship Program",
+            "internship_mode": "Offline",
+            "branch": "100ft",
+            "reporting_time": "11:00 AM",
+            "start_date": "2026-11-25",
+            "password": "Password123!",
+        }
+        pdf_bytes = render_appointment_letter_pdf(letter_data)
+        self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+        self.assertGreater(len(pdf_bytes), 25000)
+
+        cert_data = {
+            "student_name": "Watermark Tester",
+            "gender": "MALE",
+            "candidate_type": "COLLEGE_INTERN",
+            "institution_name": "Anna University",
+            "department": "Computer Science",
+            "course": "B.E",
+            "register_number": "710721104999",
+            "project_name": "Full Stack Web Development",
+            "start_date": "2026-11-01",
+            "end_date": "2026-11-30",
+            "selfie_photo": None,
+            "college_id_card": None,
+        }
+        with self.app.app_context():
+            cert_bytes = render_certificate_pdf(cert_data, issue_date=date.today(), certificate_id="WT-CERT-WM-001")
+            self.assertTrue(cert_bytes.startswith(b"%PDF"))
+            self.assertGreater(len(cert_bytes), 25000)
+
+    def test_16_registration_without_reporting_time_and_custom_project(self):
+        """QA Test: Candidate registers without reporting_time and with a custom project name"""
+        test_email = "custom_proj_worker@wingrootech.com"
+        reg_payload = {
+            "full_name": "Custom Project Worker",
+            "email": test_email,
+            "password": "QAPassword123!",
+            "confirm_password": "QAPassword123!",
+            "mobile_number": "9123456780",
+            "candidate_type": "COLLEGE_INTERN",
+            "college_name": "PSG College of Technology",
+            "department": "CSE",
+            "course": "B.E",
+            "project_name": "Autonomous Drone Fleet Management",
+            "duration": "6 Months Internship Program",
+            "branch": "Hopes",
+            # Notice: NO reporting_time passed in payload (as requested in Requirement 1)
+            "internship_mode": "Offline",
+            "gender": "FEMALE",
+        }
+
+        with self.app.app_context():
+            u = User.query.filter_by(email=test_email).first()
+            if u:
+                db.session.delete(u)
+                db.session.commit()
+
+        res = self.client.post("/api/auth/register/", json=reg_payload)
+        self.assertEqual(res.status_code, 201)
+        access_token = res.get_json().get("access")
+
+        headers = {"Authorization": f"Bearer {access_token}"}
+        prof_res = self.client.get("/api/student/profile/", headers=headers)
+        self.assertEqual(prof_res.status_code, 200)
+        prof_data = prof_res.get_json()
+        self.assertEqual(prof_data.get("project_name"), "Autonomous Drone Fleet Management")
+        self.assertEqual(prof_data.get("duration"), "6 Months Internship Program")
+        # Ensure reporting_time safely defaulted
+        self.assertEqual(prof_data.get("reporting_time"), "11:00 AM")
+
+        # Cleanup
+        with self.app.app_context():
+            u = User.query.filter_by(email=test_email).first()
             if u:
                 db.session.delete(u)
                 db.session.commit()

@@ -531,7 +531,8 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
       }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
-      setCertPreviewBlobUrl(url);
+      window.open(url, '_blank', 'noopener,noreferrer');
+      setCertPreviewBlobUrl(null);
     } catch (err) {
       alert('Preview Error: ' + err.message);
     } finally {
