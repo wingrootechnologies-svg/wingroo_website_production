@@ -318,6 +318,17 @@ def render_certificate_pdf(
     c.setFont(regular, 12)
     c.drawRightString(width - 72, 123, "Managing Director")
 
+    # Digital certificate disclaimer note below Managing Director
+    c.saveState()
+    c.setFont("Helvetica-Oblique", 7.5)
+    c.setFillColorRGB(0.4, 0.45, 0.52)
+    c.drawRightString(
+        width - 72,
+        105,
+        "This is a digitally issued certificate and does not require a physical signature.",
+    )
+    c.restoreState()
+
     # QR Code
     if verification_url:
         qr = qrcode.make(verification_url, box_size=8, border=4)
