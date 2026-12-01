@@ -52,6 +52,7 @@ export function Field({
   options,
   required = true,
   maxLength,
+  hideToggle = false,
   ...rest
 }) {
   const [visible, setVisible] = useState(false);
@@ -86,14 +87,14 @@ export function Field({
             id={id}
             className="form-control"
             name={name}
-            type={type === "password" && visible ? "text" : type}
+            type={type === "password" && !hideToggle && visible ? "text" : type}
             value={value || ""}
             onChange={onChange}
             required={required}
             maxLength={maxLength}
           />
         )}
-        {type === "password" && (
+        {type === "password" && !hideToggle && (
           <button
             type="button"
             className="btn btn-outline-secondary"

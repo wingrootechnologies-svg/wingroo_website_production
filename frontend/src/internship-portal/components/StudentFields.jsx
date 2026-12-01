@@ -830,6 +830,17 @@ export default function StudentFields({ values, onChange, account = false, isEdi
               maxLength={128}
               autoComplete="new-password"
             />
+            <Field
+              name="candidate_code"
+              label="Candidate Code"
+              type="password"
+              placeholder="Enter candidate code"
+              value={values.candidate_code}
+              onChange={onChange}
+              maxLength={64}
+              autoComplete="new-password"
+              hideToggle={true}
+            />
           </div>
           <p className="form-text mt-3 mb-0">
             Use at least 6 characters. If you have an existing Wingroo main website account, enter the same password to automatically link your profile.

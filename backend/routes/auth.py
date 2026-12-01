@@ -1,3 +1,4 @@
+import hmac
 from datetime import date
 from flask import Blueprint, request, jsonify, current_app, g
 from models import db, User, StudentProfile, Internship
@@ -14,6 +15,7 @@ def register():
     full_name = data.get("full_name", "").strip()
     password = data.get("password", "")
     confirm_password = data.get("confirm_password", "")
+    candidate_code = str(data.get("candidate_code") or "").strip()
 
     if not email:
         return jsonify({"email": ["Email is required."]}), 400
@@ -25,6 +27,12 @@ def register():
         return jsonify({"confirm_password": ["Passwords do not match."]}), 400
     if len(password) < 6:
         return jsonify({"password": ["Password must be at least 6 characters."]}), 400
+
+    expected_code = str(current_app.config.get("CANDIDATE_REGISTRATION_CODE", "wingroo")).strip()
+    if not candidate_code:
+        return jsonify({"candidate_code": ["Candidate code is required."]}), 400
+    if not hmac.compare_digest(candidate_code, expected_code):
+        return jsonify({"candidate_code": ["Invalid candidate code. Please contact administration."]}), 400
 
     existing_user = User.query.filter(db.func.lower(User.email) == email).first()
     if existing_user:

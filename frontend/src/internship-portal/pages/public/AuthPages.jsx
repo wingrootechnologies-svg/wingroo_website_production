@@ -139,6 +139,7 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
     if (!regValues.email?.trim()) return setRegError("Please enter your email address.");
     if (!regValues.password || regValues.password.length < 6) return setRegError("Password must be at least 6 characters.");
     if (regValues.password !== regValues.confirm_password) return setRegError("Passwords do not match.");
+    if (!regValues.candidate_code?.trim()) return setRegError("Please enter the candidate code.");
     if (!regValues.project_name?.trim()) {
       return setRegError("Please select your project / domain.");
     }

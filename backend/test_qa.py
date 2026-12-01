@@ -190,6 +190,7 @@ class BackendQATestCase(unittest.TestCase):
             "email": test_email,
             "password": "QAPassword123!",
             "confirm_password": "QAPassword123!",
+            "candidate_code": "wingroo",
             "mobile_number": "9876543210",
             "candidate_type": "COLLEGE_INTERN",
             "college_name": "Government College of Technology",
@@ -290,6 +291,7 @@ class BackendQATestCase(unittest.TestCase):
             "email": test_email,
             "password": "QAPassword123!",
             "confirm_password": "QAPassword123!",
+            "candidate_code": "wingroo",
             "mobile_number": "9123456780",
             "candidate_type": "COLLEGE_INTERN",
             "college_name": "PSG College of Technology",
@@ -321,6 +323,55 @@ class BackendQATestCase(unittest.TestCase):
         self.assertEqual(prof_data.get("duration"), "6 Months Internship Program")
         # Ensure reporting_time safely defaulted
         self.assertEqual(prof_data.get("reporting_time"), "11:00 AM")
+
+        # Cleanup
+        with self.app.app_context():
+            u = User.query.filter_by(email=test_email).first()
+            if u:
+                db.session.delete(u)
+                db.session.commit()
+
+    def test_17_candidate_code_validation(self):
+        """QA Test: Registration requires secret candidate code without revealing it"""
+        test_email = "code_gate_tester@wingrootech.com"
+        base_payload = {
+            "full_name": "Code Gate Tester",
+            "email": test_email,
+            "password": "QAPassword123!",
+            "confirm_password": "QAPassword123!",
+            "mobile_number": "9876543210",
+            "candidate_type": "COLLEGE_INTERN",
+            "college_name": "PSG College of Technology",
+            "department": "CSE",
+            "course": "B.E",
+            "project_name": "Gen AI",
+            "duration": "15 Days Internship Program",
+            "branch": "100ft",
+            "internship_mode": "Offline",
+            "gender": "MALE",
+        }
+
+        with self.app.app_context():
+            u = User.query.filter_by(email=test_email).first()
+            if u:
+                db.session.delete(u)
+                db.session.commit()
+
+        # 1. Missing candidate_code -> 400
+        res_missing = self.client.post("/api/auth/register/", json=base_payload)
+        self.assertEqual(res_missing.status_code, 400)
+        self.assertNotIn("wingroo", res_missing.get_data(as_text=True).lower())
+
+        # 2. Wrong candidate_code -> 400, must not leak expected code
+        bad_payload = dict(base_payload, candidate_code="wrongcode")
+        res_wrong = self.client.post("/api/auth/register/", json=bad_payload)
+        self.assertEqual(res_wrong.status_code, 400)
+        self.assertNotIn("wingroo", res_wrong.get_data(as_text=True).lower())
+
+        # 3. Valid candidate_code -> 201
+        ok_payload = dict(base_payload, candidate_code="wingroo")
+        res_ok = self.client.post("/api/auth/register/", json=ok_payload)
+        self.assertEqual(res_ok.status_code, 201)
 
         # Cleanup
         with self.app.app_context():
