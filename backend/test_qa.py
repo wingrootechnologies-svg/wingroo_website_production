@@ -9,6 +9,7 @@ or:
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 # If DATABASE_URL is not provided, use a clean SQLite database for isolated QA testing
 if not os.getenv("DATABASE_URL"):
@@ -23,6 +24,14 @@ from services.storage import save_base64_file
 class BackendQATestCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # Prevent automated QA tests from writing dummy rows to live Google Sheets or sending real emails
+        cls._sheet_patcher = patch("services.google_sheets.post_to_google_sheet", return_value=(True, "qa-mocked"))
+        cls._lead_email_patcher = patch("services.email_service.async_send_lead_notification")
+        cls._appt_email_patcher = patch("services.email_service.async_send_appointment_letter")
+        cls._sheet_patcher.start()
+        cls._lead_email_patcher.start()
+        cls._appt_email_patcher.start()
+
         cls.app = create_app()
         cls.app.config["TESTING"] = True
         cls.client = cls.app.test_client()
@@ -38,6 +47,12 @@ class BackendQATestCase(unittest.TestCase):
                 db.session.commit()
             except Exception:
                 db.session.rollback()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._appt_email_patcher.stop()
+        cls._lead_email_patcher.stop()
+        cls._sheet_patcher.stop()
 
     def test_01_health_check(self):
         """QA Test: /api/health must return 200 and healthy status"""
