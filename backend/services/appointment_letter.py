@@ -232,7 +232,7 @@ def render_appointment_letter_pdf(data):
     """
     has_lh = get_letterhead_path() is not None
     top_margin = 135 if has_lh else 24
-    bottom_margin = 145 if has_lh else 34
+    bottom_margin = 55 if has_lh else 34
     left_margin = 40 if has_lh else 36
     right_margin = 40 if has_lh else 36
 
