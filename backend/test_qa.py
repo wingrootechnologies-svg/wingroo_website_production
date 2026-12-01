@@ -380,6 +380,97 @@ class BackendQATestCase(unittest.TestCase):
                 db.session.delete(u)
                 db.session.commit()
 
+    def test_18_google_sheets_tab_routing(self):
+        """QA Test: Main website forms route to 'Internship lead' tab; Cert & Verify registration routes to 'Student Registration'"""
+        from unittest.mock import patch
+        import services.google_sheets as gs
+
+        captured_sheet_payloads = []
+        captured_emails = []
+
+        def fake_post(payload):
+            captured_sheet_payloads.append(payload)
+            return True, "mocked"
+
+        def fake_email(form_type, data):
+            captured_emails.append((form_type, data))
+
+        cert_email = "cert_tab_tester@wingrootech.com"
+        site_email = "site_tab_tester@wingrootech.com"
+        with self.app.app_context():
+            for em in (cert_email, site_email):
+                u = User.query.filter_by(email=em).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
+        class SyncThread:
+            def __init__(self, target=None, args=(), **kwargs):
+                self._target = target
+                self._args = args
+            def start(self):
+                if self._target:
+                    self._target(*self._args)
+
+        with patch("services.google_sheets.post_to_google_sheet", side_effect=fake_post), \
+             patch("services.google_sheets.threading.Thread", SyncThread), \
+             patch("services.email_service.async_send_lead_notification", side_effect=fake_email):
+
+            # 1. Certification & Verification registration -> 'Student Registration'
+            res_cert = self.client.post("/api/auth/register/", json={
+                "full_name": "Cert Tab User",
+                "email": cert_email,
+                "password": "QAPassword123!",
+                "confirm_password": "QAPassword123!",
+                "candidate_code": "wingroo",
+                "mobile_number": "9876543210",
+                "project_name": "Gen AI",
+                "duration": "15 Days Internship Program",
+                "branch": "100ft",
+                "internship_mode": "Offline",
+                "gender": "MALE",
+            })
+            self.assertEqual(res_cert.status_code, 201)
+
+            # 2. Main website portal registration -> 'Internship lead'
+            res_site = self.client.post("/api/auth/candidate-register/", json={
+                "full_name": "Main Site User",
+                "email": site_email,
+                "password": "QAPassword123!",
+                "confirm_password": "QAPassword123!",
+                "phone": "9876543211",
+                "college": "Demo College",
+            })
+            self.assertEqual(res_site.status_code, 201)
+
+            # 3. Direct helper check for other main website categories
+            for cat in ["Internship Application", "Contact Enquiry", "Event Registration", "Job Application"]:
+                gs.sync_to_google_sheet(cat, {"name": "Lead Tester", "email": "lead@test.com"}, sheet_name="Internship lead")
+
+        self.assertEqual(len(captured_sheet_payloads), 6)
+        # First is Cert & Verify
+        self.assertEqual(captured_sheet_payloads[0]["form_type"], "Student Registration")
+        self.assertEqual(captured_sheet_payloads[0]["sheet_name"], "Student Registration")
+        # Remaining 5 are Main Website -> 'Internship lead'
+        for p in captured_sheet_payloads[1:]:
+            self.assertEqual(p["form_type"], "Internship lead")
+            self.assertEqual(p["sheet_name"], "Internship lead")
+            self.assertEqual(p["tab_name"], "Internship lead")
+            self.assertIn("lead_source", p["data"])
+
+        # Email categories preserve original form names
+        self.assertEqual(captured_emails[0][0], "Student Registration")
+        self.assertEqual(captured_emails[1][0], "Website Candidate Registration")
+        self.assertEqual([e[0] for e in captured_emails[2:]], ["Internship Application", "Contact Enquiry", "Event Registration", "Job Application"])
+
+        # Cleanup
+        with self.app.app_context():
+            for em in (cert_email, site_email):
+                u = User.query.filter_by(email=em).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(BackendQATestCase)

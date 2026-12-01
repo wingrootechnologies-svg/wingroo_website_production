@@ -308,10 +308,10 @@ def candidate_register():
         db.session.add(internship)
         db.session.commit()
 
-        # Asynchronously sync candidate registration to Google Spreadsheet
+        # Asynchronously sync main website candidate registration to 'Internship lead' tab
         try:
             from services.google_sheets import sync_to_google_sheet
-            sync_to_google_sheet('Student Registration', {
+            sync_to_google_sheet('Website Candidate Registration', {
                 'id': user.id,
                 'full_name': user.full_name,
                 'email': user.email,
@@ -324,7 +324,7 @@ def candidate_register():
                 'project_name': internship.project_name if internship else '',
                 'branch': branch,
                 'status': 'REGISTERED'
-            })
+            }, sheet_name='Internship lead')
         except Exception as sheet_err:
             print(f"[Google Sheet Hook Notice] {sheet_err}")
 

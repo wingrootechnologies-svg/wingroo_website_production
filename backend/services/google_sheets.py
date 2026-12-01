@@ -84,18 +84,26 @@ def sanitize_for_google_sheet(val):
     return val
 
 
-def sync_to_google_sheet(form_type, data):
+def sync_to_google_sheet(form_type, data, sheet_name=None):
     """
     Asynchronously syncs a form submission or update to the Google Sheet,
     and dispatches an instant lead notification email to wingrootechnologies@gmail.com.
     Runs in background threads so user response times are completely instantaneous.
     """
+    target_tab = (sheet_name or form_type or "").strip()
+    sheet_data = dict(data)
+    if sheet_name and sheet_name != form_type:
+        sheet_data.setdefault("lead_source", form_type)
+
     # Sanitize data for Google Sheets to prevent formula injection / #ERROR! on phone numbers (+91...)
-    sanitized_data = {k: sanitize_for_google_sheet(v) for k, v in data.items()}
+    sanitized_data = {k: sanitize_for_google_sheet(v) for k, v in sheet_data.items()}
 
     # 1. Asynchronously sync to Google Sheets Webhook
     payload = {
-        "form_type": form_type,
+        "form_type": target_tab,
+        "sheet_name": target_tab,
+        "tab_name": target_tab,
+        "lead_category": form_type,
         "spreadsheet_id": TARGET_SPREADSHEET_ID,
         "timestamp": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC"),
         "data": sanitized_data,

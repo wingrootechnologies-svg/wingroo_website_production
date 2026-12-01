@@ -81,7 +81,7 @@ def apply_job():
                 'portfolio_url': portfolio_url,
                 'message': message,
                 'status': 'Under Review'
-            })
+            }, sheet_name='Internship lead')
         except Exception as sheet_err:
             print(f"[Google Sheet Hook Notice] {sheet_err}")
 

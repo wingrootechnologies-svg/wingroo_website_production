@@ -92,7 +92,7 @@ def submit_internship():
                 'resume_url': resume_url,
                 'portfolio_url': portfolio_url,
                 'status': 'Under Review'
-            })
+            }, sheet_name='Internship lead')
         except Exception as sheet_err:
             print(f"[Google Sheet Hook Notice] {sheet_err}")
 
