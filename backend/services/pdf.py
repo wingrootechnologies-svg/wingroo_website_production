@@ -13,6 +13,7 @@ from reportlab.platypus import Paragraph
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 import qrcode
+from services.letterhead import get_letterhead_path, apply_letterhead
 
 
 def snapshot_data(internship):
@@ -169,52 +170,6 @@ def get_fonts():
             )
         return "CertificateSerif", "CertificateSerif-Bold"
     return "Times-Roman", "Times-Bold"
-
-
-def get_letterhead_path():
-    candidate_paths = []
-    if current_app and current_app.config.get("ASSETS_FOLDER"):
-        candidate_paths.append(Path(current_app.config["ASSETS_FOLDER"]) / "wingroo_official_letterhead.pdf")
-    candidate_paths.extend([
-        Path("assets/wingroo_official_letterhead.pdf"),
-        Path("backend/assets/wingroo_official_letterhead.pdf"),
-        Path(__file__).resolve().parent.parent / "assets" / "wingroo_official_letterhead.pdf",
-    ])
-    for p in candidate_paths:
-        if p.exists() and p.is_file():
-            return str(p)
-    return None
-
-
-def apply_letterhead(content_pdf_bytes, title=None):
-    lh_path = get_letterhead_path()
-    if not lh_path or not os.path.exists(lh_path):
-        return content_pdf_bytes
-    try:
-        import pypdf
-        content_reader = pypdf.PdfReader(BytesIO(content_pdf_bytes))
-        writer = pypdf.PdfWriter()
-        for page in content_reader.pages:
-            lh_reader = pypdf.PdfReader(lh_path)
-            bg_page = lh_reader.pages[0]
-            page.merge_page(bg_page, over=False)
-            writer.add_page(page)
-
-        # Set metadata title for professional browser tab viewing & saving
-        metadata = {}
-        if content_reader.metadata and content_reader.metadata.title:
-            metadata["/Title"] = content_reader.metadata.title
-        if title:
-            metadata["/Title"] = title
-        metadata["/Author"] = "Wingroo Technologies"
-        writer.add_metadata(metadata)
-
-        out_buf = BytesIO()
-        writer.write(out_buf)
-        return out_buf.getvalue()
-    except Exception as e:
-        print(f"Error applying letterhead: {e}")
-        return content_pdf_bytes
 
 
 def render_certificate_pdf(
