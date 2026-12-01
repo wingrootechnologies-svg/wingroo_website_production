@@ -48,6 +48,121 @@ function getBranchOptions(currentVal) {
   return [[currentVal, currentVal], ...BRANCH_OPTIONS];
 }
 
+function EditableProjectSelect({ value, onChange, options }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    function handleClickOutside(e) {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setIsOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const filtered = options.filter(
+    ([val, label]) =>
+      !value ||
+      val.toLowerCase().includes(value.toLowerCase()) ||
+      label.toLowerCase().includes(value.toLowerCase())
+  );
+
+  return (
+    <div ref={containerRef} className="position-relative w-100">
+      <div className="position-relative d-flex align-items-center">
+        <input
+          id="field-project_name"
+          name="project_name"
+          type="text"
+          className="form-control"
+          placeholder="Type or select project name"
+          value={value || ""}
+          onChange={(e) => {
+            onChange(e);
+            setIsOpen(true);
+          }}
+          onFocus={() => setIsOpen(true)}
+          required
+          maxLength={150}
+          autoComplete="off"
+          style={{ paddingRight: "38px" }}
+        />
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label="Toggle project options"
+          className="position-absolute end-0 top-0 bottom-0 d-flex align-items-center px-3 text-secondary"
+          style={{ cursor: "pointer", zIndex: 5 }}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsOpen((prev) => !prev);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setIsOpen((prev) => !prev);
+            }
+          }}
+        >
+          <i
+            className={`bi bi-chevron-${isOpen ? "up" : "down"} text-muted`}
+            style={{ fontSize: "0.85rem", transition: "transform 0.2s ease" }}
+          ></i>
+        </div>
+      </div>
+
+      {isOpen && (
+        <ul
+          className="dropdown-menu show w-100 shadow border mt-1"
+          style={{
+            maxHeight: "240px",
+            overflowY: "auto",
+            zIndex: 1055,
+            display: "block",
+            borderRadius: "12px",
+            padding: "6px 0",
+          }}
+        >
+          <li className="dropdown-header small text-uppercase text-secondary fw-bold px-3 py-1">
+            Standard Project Domains
+          </li>
+          {filtered.length > 0 ? (
+            filtered.map(([val, label]) => {
+              const isSelected = (value || "").toLowerCase() === val.toLowerCase();
+              return (
+                <li key={val}>
+                  <button
+                    type="button"
+                    className={`dropdown-item px-3 py-2 small d-flex align-items-center justify-content-between ${
+                      isSelected ? "active fw-semibold" : ""
+                    }`}
+                    onClick={() => {
+                      onChange({ target: { name: "project_name", value: val } });
+                      setIsOpen(false);
+                    }}
+                  >
+                    <span>{label}</span>
+                    {isSelected && <i className="bi bi-check2 ms-2"></i>}
+                  </button>
+                </li>
+              );
+            })
+          ) : (
+            <li>
+              <div className="dropdown-item px-3 py-2 small text-muted fst-italic">
+                Custom Domain: "{value}"
+              </div>
+            </li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // Client-side image resize helper to keep payloads lightweight & fast
 function resizeImage(file, maxWidth = 900, maxHeight = 900, quality = 0.85) {
   return new Promise((resolve) => {
@@ -99,7 +214,7 @@ function resizeImage(file, maxWidth = 900, maxHeight = 900, quality = 0.85) {
   });
 }
 
-export default function StudentFields({ values, onChange, account = false }) {
+export default function StudentFields({ values, onChange, account = false, isEdit = false }) {
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [cameraLoading, setCameraLoading] = useState(false);
@@ -336,7 +451,6 @@ export default function StudentFields({ values, onChange, account = false }) {
         ["duration", "Internship Program Duration", "select", 60, "Select duration"],
         ["branch", "Branch / Location", "select", 50, "Select branch"],
         ["start_date", "Start Date (Joining Date)", "date", null, ""],
-        ["reporting_time", "Reporting Time", "time", null, "Select reporting time"],
       ],
     },
   ];
@@ -392,34 +506,69 @@ export default function StudentFields({ values, onChange, account = false }) {
             {title}
           </h2>
           <div className="row g-3">
-            {fields.map(([name, label, type, maxLength, placeholder]) => (
-              <Field
-                key={name}
-                name={name}
-                label={label}
-                type={type === "select" ? "text" : type}
-                maxLength={maxLength}
-                placeholder={placeholder}
-                value={values[name]}
-                onChange={onChange}
-                options={
-                  name === "gender"
-                    ? [
-                        ["FEMALE", "Female"],
-                        ["MALE", "Male"],
-                      ]
-                    : name === "project_name"
-                    ? getProjectOptions(values[name])
-                    : name === "duration"
-                    ? getDurationOptions(values[name])
-                    : name === "branch"
-                    ? getBranchOptions(values[name])
-                    : undefined
-                }
-                pattern={name === "mobile_number" ? "[+]?[0-9]{10,15}" : undefined}
-                min={name === "end_date" ? values.start_date : undefined}
-              />
-            ))}
+            {fields.map(([name, label, type, maxLength, placeholder]) => {
+              const isProject = name === "project_name";
+
+              return (
+                <div key={name} className="col-12 col-md-6">
+                  <div className="d-flex flex-column h-100">
+                    <label className="form-label" htmlFor={`field-${name}`}>
+                      {label} *
+                    </label>
+
+                    {isProject && isEdit ? (
+                      <EditableProjectSelect
+                        value={values[name]}
+                        onChange={onChange}
+                        options={PROJECT_OPTIONS}
+                      />
+                    ) : type === "select" ? (
+                      <select
+                        id={`field-${name}`}
+                        className="form-select"
+                        name={name}
+                        value={values[name] || ""}
+                        onChange={onChange}
+                        required
+                      >
+                        <option value="">Select…</option>
+                        {(name === "gender"
+                          ? [
+                              ["FEMALE", "Female"],
+                              ["MALE", "Male"],
+                            ]
+                          : name === "project_name"
+                          ? getProjectOptions(values[name])
+                          : name === "duration"
+                          ? getDurationOptions(values[name])
+                          : name === "branch"
+                          ? getBranchOptions(values[name])
+                          : []
+                        ).map(([v, l]) => (
+                          <option key={v} value={v}>
+                            {l}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        id={`field-${name}`}
+                        className="form-control"
+                        name={name}
+                        type={type}
+                        placeholder={placeholder}
+                        value={values[name] || ""}
+                        onChange={onChange}
+                        required
+                        maxLength={maxLength}
+                        pattern={name === "mobile_number" ? "[+]?[0-9]{10,15}" : undefined}
+                        min={name === "end_date" ? values.start_date : undefined}
+                      />
+                    )}
+                  </div>
+                </div>
+              );
+            })}
 
             {index === 2 && (
               <div className="col-12 col-md-6">
@@ -680,6 +829,17 @@ export default function StudentFields({ values, onChange, account = false }) {
               minLength={6}
               maxLength={128}
               autoComplete="new-password"
+            />
+            <Field
+              name="candidate_code"
+              label="Candidate Code"
+              type="password"
+              placeholder="Enter candidate code"
+              value={values.candidate_code}
+              onChange={onChange}
+              maxLength={64}
+              autoComplete="new-password"
+              hideToggle={true}
             />
           </div>
           <p className="form-text mt-3 mb-0">

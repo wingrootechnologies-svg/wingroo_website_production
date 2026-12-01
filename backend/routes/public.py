@@ -248,12 +248,44 @@ def download_certificate(pk):
     if not os.path.isfile(pdf_path):
         return jsonify({"detail": "Certificate file not found on disk."}), 404
 
+    student_name = ""
+    if cert.internship and cert.internship.student:
+        student_name = cert.internship.student.full_name or ""
+    elif cert.student:
+        student_name = cert.student.full_name or ""
+    elif cert.snapshot and cert.snapshot.get("student_name"):
+        student_name = cert.snapshot.get("student_name")
+
+    from services.filename_utils import build_wingroo_pdf_title
+    doc_title = build_wingroo_pdf_title("Certificate", student_name, fallback_id=cert.certificate_id)
+    download_filename = f"{doc_title}.pdf"
+
+    is_view = request.args.get("view") == "1" or request.args.get("inline") == "1"
+    pdf_source = pdf_path
+    try:
+        from io import BytesIO
+        import pypdf
+        reader = pypdf.PdfReader(pdf_path)
+        current_title = reader.metadata.get("/Title") if reader.metadata else None
+        if current_title != doc_title:
+            writer = pypdf.PdfWriter()
+            writer.append(reader)
+            writer.add_metadata({"/Title": doc_title, "/Author": "Wingroo Technologies"})
+            buf = BytesIO()
+            writer.write(buf)
+            buf.seek(0)
+            pdf_source = buf
+    except Exception:
+        pdf_source = pdf_path
+
     response = send_file(
-        pdf_path,
-        as_attachment=True,
-        download_name=f"{cert.certificate_id}.pdf",
+        pdf_source,
+        as_attachment=not is_view,
+        download_name=download_filename,
         mimetype="application/pdf",
     )
+    disposition = "inline" if is_view else "attachment"
+    response.headers["Content-Disposition"] = f'{disposition}; filename="{download_filename}"'
     response.headers["Cache-Control"] = "no-store"
     return response
 

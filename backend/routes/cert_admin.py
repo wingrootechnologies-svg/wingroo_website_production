@@ -201,22 +201,8 @@ def student_detail(pk):
         db.session.commit()
 
         try:
-            from services.google_sheets import sync_to_google_sheet
-            sync_to_google_sheet('Student Registration', {
-                'id': user.id,
-                'full_name': user.full_name,
-                'email': user.email,
-                'phone': user.profile.mobile_number if user.profile else '',
-                'candidate_type': user.profile.candidate_type if user.profile else '',
-                'college_name': user.profile.college_name if user.profile else '',
-                'department': user.profile.department if user.profile else '',
-                'course': user.profile.course if user.profile else '',
-                'register_number': user.profile.register_number if user.profile else '',
-                'project_name': user.internship.project_name if user.internship else '',
-                'start_date': str(user.internship.start_date) if user.internship and user.internship.start_date else '',
-                'end_date': str(user.internship.end_date) if user.internship and user.internship.end_date else '',
-                'status': user.internship.status if user.internship else '',
-            })
+            from services.google_sheets import sync_student_registration_to_sheet
+            sync_student_registration_to_sheet(user, host_url)
         except Exception as sheet_err:
             print(f"[Google Sheet Hook Notice] {sheet_err}")
 
@@ -453,9 +439,12 @@ def preview(pk):
     data = snapshot_data(internship)
     pdf_bytes = render_certificate_pdf(data, date.today(), certificate_id="PREVIEW")
 
+    from services.filename_utils import build_wingroo_pdf_filename
+    preview_filename = build_wingroo_pdf_filename("Certificate-Preview", data.get("student_name") or "Candidate")
+
     response = make_response(pdf_bytes)
     response.headers["Content-Type"] = "application/pdf"
-    response.headers["Content-Disposition"] = 'inline; filename="certificate-preview.pdf"'
+    response.headers["Content-Disposition"] = f'inline; filename="{preview_filename}"'
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -575,10 +564,11 @@ def admin_appointment_letter(pk):
         from services.appointment_letter import render_appointment_letter_pdf
         pdf_bytes = render_appointment_letter_pdf(candidate_data)
 
-        safe_name = "".join(c for c in user.full_name if c.isalnum() or c in (" ", "_", "-")).strip().replace(" ", "_")
+        from services.filename_utils import build_wingroo_pdf_filename
+        appt_filename = build_wingroo_pdf_filename("Appointment-Letter", user.full_name)
         response = make_response(pdf_bytes)
         response.headers["Content-Type"] = "application/pdf"
-        response.headers["Content-Disposition"] = f'inline; filename="Wingroo_Appointment_Letter_{safe_name}.pdf"'
+        response.headers["Content-Disposition"] = f'inline; filename="{appt_filename}"'
         return response
     except Exception as e:
         return jsonify({"detail": f"Failed to generate appointment letter PDF: {str(e)}"}), 500

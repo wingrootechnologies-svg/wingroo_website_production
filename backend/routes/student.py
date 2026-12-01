@@ -82,6 +82,11 @@ def profile():
 
         try:
             db.session.commit()
+            try:
+                from services.google_sheets import sync_student_registration_to_sheet
+                sync_student_registration_to_sheet(user, host_url)
+            except Exception as sheet_err:
+                print(f"[Google Sheet Hook Notice] {sheet_err}")
         except Exception as e:
             db.session.rollback()
             return jsonify({"detail": f"Failed to save profile: {str(e)}"}), 500
@@ -138,10 +143,11 @@ def appointment_letter():
         from services.appointment_letter import render_appointment_letter_pdf
         pdf_bytes = render_appointment_letter_pdf(candidate_data)
 
-        safe_name = "".join(c for c in user.full_name if c.isalnum() or c in (" ", "_", "-")).strip().replace(" ", "_")
+        from services.filename_utils import build_wingroo_pdf_filename
+        filename = build_wingroo_pdf_filename("Appointment-Letter", user.full_name)
         response = make_response(pdf_bytes)
         response.headers["Content-Type"] = "application/pdf"
-        response.headers["Content-Disposition"] = f'inline; filename="Wingroo_Appointment_Letter_{safe_name}.pdf"'
+        response.headers["Content-Disposition"] = f'inline; filename="{filename}"'
         return response
     except Exception as e:
         return jsonify({"detail": f"Failed to generate appointment letter PDF: {str(e)}"}), 500

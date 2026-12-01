@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, errorText, resolveMediaUrl } from "../../services/api";
+import { api, buildWingrooPdfFilename, errorText, resolveMediaUrl } from "../../services/api";
 import { Loading, Notice, Status, dateLabel } from "../../components/Common";
 import CertificateActions from "../../components/CertificateActions";
 import StudentFields from "../../components/StudentFields";
@@ -41,13 +41,7 @@ export default function StudentDashboard() {
     try {
       const blob = await fetchAppointmentLetterBlob();
       const url = URL.createObjectURL(blob);
-      const safeName = (data?.full_name || "Candidate").replace(/[^a-zA-Z0-9_-]/g, "_");
-      setViewDoc({
-        title: `Internship Appointment Letter - ${data?.full_name || "Candidate"}`,
-        url: url,
-        isPdf: true,
-        downloadName: `Wingroo_Appointment_Letter_${safeName}.pdf`,
-      });
+      window.open(url, "_blank", "noopener,noreferrer");
     } catch (err) {
       setError(await errorText(err));
     } finally {
@@ -61,10 +55,10 @@ export default function StudentDashboard() {
     try {
       const blob = await fetchAppointmentLetterBlob();
       const url = URL.createObjectURL(blob);
-      const safeName = (data?.full_name || "Candidate").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const rawName = data?.full_name || "Candidate";
       const link = document.createElement("a");
       link.href = url;
-      link.download = `Wingroo_Appointment_Letter_${safeName}.pdf`;
+      link.download = buildWingrooPdfFilename("Appointment-Letter", rawName);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -229,6 +223,7 @@ export default function StudentDashboard() {
                 setEditValues((prev) => ({ ...prev, [e.target.name]: e.target.value }))
               }
               account={false}
+              isEdit={true}
             />
 
             <div className="mt-4 pt-3 border-top d-flex gap-2">
@@ -363,15 +358,9 @@ export default function StudentDashboard() {
                             <button
                               type="button"
                               className="btn btn-xs btn-outline-primary btn-sm"
-                              onClick={() =>
-                                setViewDoc({
-                                  title: "College ID Card (PDF)",
-                                  url: collegeIdUrl,
-                                  isPdf: true,
-                                })
-                              }
+                              onClick={() => window.open(collegeIdUrl, "_blank", "noopener,noreferrer")}
                             >
-                              <i className="bi bi-eye me-1"></i> View PDF
+                              <i className="bi bi-box-arrow-up-right me-1"></i> View PDF ↗
                             </button>
                           </div>
                         ) : (

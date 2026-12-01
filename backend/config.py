@@ -68,6 +68,7 @@ class Config:
 
     FRONTEND_BASE_URL = os.getenv("FRONTEND_BASE_URL", "https://wingrootechnologies.com")
     JWT_EXPIRATION_HOURS = 24
+    CANDIDATE_REGISTRATION_CODE = os.getenv("CANDIDATE_REGISTRATION_CODE", "wingroo")
     
     # Frontend Origin for CORS
     CORS_ORIGINS = os.getenv("CORS_ORIGINS", "*")

@@ -429,26 +429,13 @@ export default function StudentDetail() {
                                   Document is attached in PDF format.
                                 </small>
                                 <div className="d-flex justify-content-center gap-2">
-                                  <button
-                                    type="button"
-                                    className="btn btn-sm btn-outline-primary"
-                                    onClick={() =>
-                                      setViewDoc({
-                                        title: "College ID Card (PDF)",
-                                        url: collegeIdUrl,
-                                        isPdf: true,
-                                      })
-                                    }
-                                  >
-                                    <i className="bi bi-eye me-1"></i> Preview PDF
-                                  </button>
                                   <a
                                     href={collegeIdUrl}
                                     target="_blank"
                                     rel="noreferrer"
                                     className="btn btn-sm btn-primary"
                                   >
-                                    <i className="bi bi-box-arrow-up-right me-1"></i> Open in New Tab
+                                    <i className="bi bi-box-arrow-up-right me-1"></i> View PDF in New Tab ↗
                                   </a>
                                 </div>
                               </div>
