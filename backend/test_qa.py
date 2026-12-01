@@ -443,20 +443,26 @@ class BackendQATestCase(unittest.TestCase):
             })
             self.assertEqual(res_site.status_code, 201)
 
-            # 3. Direct helper check for other main website categories
-            for cat in ["Internship Application", "Contact Enquiry", "Event Registration", "Job Application"]:
+            # 3. Direct helper check for other main website categories -> 'Internship lead'
+            for cat in ["Internship Application", "Contact Enquiry", "Event Registration"]:
                 gs.sync_to_google_sheet(cat, {"name": "Lead Tester", "email": "lead@test.com"}, sheet_name="Internship lead")
 
+            # 4. Careers & Job applications -> 'Job Application' tab
+            gs.sync_to_google_sheet("Job Application", {"name": "Job Applicant", "email": "job@test.com"})
+
         self.assertEqual(len(captured_sheet_payloads), 6)
-        # First is Cert & Verify
+        # First is Cert & Verify -> 'Student Registration'
         self.assertEqual(captured_sheet_payloads[0]["form_type"], "Student Registration")
         self.assertEqual(captured_sheet_payloads[0]["sheet_name"], "Student Registration")
-        # Remaining 5 are Main Website -> 'Internship lead'
-        for p in captured_sheet_payloads[1:]:
+        # Next 4 are Main Website -> 'Internship lead'
+        for p in captured_sheet_payloads[1:5]:
             self.assertEqual(p["form_type"], "Internship lead")
             self.assertEqual(p["sheet_name"], "Internship lead")
             self.assertEqual(p["tab_name"], "Internship lead")
             self.assertIn("lead_source", p["data"])
+        # Last is Careers/Job Application -> 'Job Application'
+        self.assertEqual(captured_sheet_payloads[5]["form_type"], "Job Application")
+        self.assertEqual(captured_sheet_payloads[5]["sheet_name"], "Job Application")
 
         # Email categories preserve original form names
         self.assertEqual(captured_emails[0][0], "Student Registration")
