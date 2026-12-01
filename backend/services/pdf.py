@@ -227,10 +227,9 @@ def render_certificate_pdf(
     has_lh = get_letterhead_path() is not None
 
     student_name = data.get("student_name") or data.get("name") or "Candidate"
-    safe_name = "".join(c for c in student_name if c.isalnum() or c in (" ", "_", "-")).strip().replace(" ", "_")
-    while "__" in safe_name:
-        safe_name = safe_name.replace("__", "_")
-    doc_title = f"Certificate_{safe_name}" if safe_name else f"Certificate_{certificate_id}"
+    from services.filename_utils import build_wingroo_pdf_title
+    doc_type = "Certificate-Preview" if certificate_id == "PREVIEW" else "Certificate"
+    doc_title = build_wingroo_pdf_title(doc_type, student_name, fallback_id=certificate_id)
 
     output = BytesIO()
     c = canvas.Canvas(output, pagesize=A4)

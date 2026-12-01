@@ -256,14 +256,30 @@ def download_certificate(pk):
     elif cert.snapshot and cert.snapshot.get("student_name"):
         student_name = cert.snapshot.get("student_name")
 
-    safe_name = "".join(c for c in student_name if c.isalnum() or c in (" ", "_", "-")).strip().replace(" ", "_")
-    while "__" in safe_name:
-        safe_name = safe_name.replace("__", "_")
-    download_filename = f"Certificate_{safe_name}.pdf" if safe_name else f"Certificate_{cert.certificate_id}.pdf"
+    from services.filename_utils import build_wingroo_pdf_title
+    doc_title = build_wingroo_pdf_title("Certificate", student_name, fallback_id=cert.certificate_id)
+    download_filename = f"{doc_title}.pdf"
 
     is_view = request.args.get("view") == "1" or request.args.get("inline") == "1"
+    pdf_source = pdf_path
+    try:
+        from io import BytesIO
+        import pypdf
+        reader = pypdf.PdfReader(pdf_path)
+        current_title = reader.metadata.get("/Title") if reader.metadata else None
+        if current_title != doc_title:
+            writer = pypdf.PdfWriter()
+            writer.append(reader)
+            writer.add_metadata({"/Title": doc_title, "/Author": "Wingroo Technologies"})
+            buf = BytesIO()
+            writer.write(buf)
+            buf.seek(0)
+            pdf_source = buf
+    except Exception:
+        pdf_source = pdf_path
+
     response = send_file(
-        pdf_path,
+        pdf_source,
         as_attachment=not is_view,
         download_name=download_filename,
         mimetype="application/pdf",

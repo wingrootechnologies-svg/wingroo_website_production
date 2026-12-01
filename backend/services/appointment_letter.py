@@ -237,10 +237,8 @@ def render_appointment_letter_pdf(data):
     right_margin = 40 if has_lh else 36
 
     candidate_name = data.get("name") or data.get("full_name") or "Candidate"
-    safe_name = "".join(c for c in candidate_name if c.isalnum() or c in (" ", "_", "-")).strip().replace(" ", "_")
-    while "__" in safe_name:
-        safe_name = safe_name.replace("__", "_")
-    doc_title = f"Appointment_Letter_{safe_name}" if safe_name else "Appointment_Letter"
+    from services.filename_utils import build_wingroo_pdf_title
+    doc_title = build_wingroo_pdf_title("Appointment-Letter", candidate_name)
 
     buffer = BytesIO()
     doc = SimpleDocTemplate(

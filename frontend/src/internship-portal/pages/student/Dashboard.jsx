@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, errorText, resolveMediaUrl } from "../../services/api";
+import { api, buildWingrooPdfFilename, errorText, resolveMediaUrl } from "../../services/api";
 import { Loading, Notice, Status, dateLabel } from "../../components/Common";
 import CertificateActions from "../../components/CertificateActions";
 import StudentFields from "../../components/StudentFields";
@@ -56,10 +56,9 @@ export default function StudentDashboard() {
       const blob = await fetchAppointmentLetterBlob();
       const url = URL.createObjectURL(blob);
       const rawName = data?.full_name || "Candidate";
-      const safeName = rawName.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "");
       const link = document.createElement("a");
       link.href = url;
-      link.download = safeName ? `Appointment_Letter_${safeName}.pdf` : "Appointment_Letter.pdf";
+      link.download = buildWingrooPdfFilename("Appointment-Letter", rawName);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);

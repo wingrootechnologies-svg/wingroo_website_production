@@ -12,7 +12,7 @@ export default function CertificateActions({ cert }) {
     setError("");
     try {
       if (view) {
-        const blob = await pdfBlob(`/certificates/${cert.id}/download/`);
+        const blob = await pdfBlob(`/certificates/${cert.id}/download/?view=1`);
         const fileUrl = URL.createObjectURL(blob);
         window.open(fileUrl, "_blank", "noopener,noreferrer");
       } else {

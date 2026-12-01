@@ -214,6 +214,19 @@ export async function errorText(error) {
             .join(" ");
   return flatten(data.errors || data.detail || data.message || data);
 }
+export function buildWingrooPdfFilename(docTitle, candidateName = "", fallbackId = "") {
+  const cleanPart = (val) =>
+    String(val || "")
+      .replace(/[^a-zA-Z0-9]+/g, "-")
+      .replace(/-+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  const typeSlug = cleanPart(docTitle) || "Document";
+  const nameSlug = cleanPart(candidateName);
+  if (nameSlug) return `Wingroo-${typeSlug}-${nameSlug}.pdf`;
+  const fbSlug = cleanPart(fallbackId);
+  if (fbSlug) return `Wingroo-${typeSlug}-${fbSlug}.pdf`;
+  return `Wingroo-${typeSlug}.pdf`;
+}
 export async function pdfBlob(path) {
   return (await api.get(path, { responseType: "blob" })).data;
 }
@@ -221,11 +234,10 @@ export async function downloadCertificate(cert) {
   const blob = await pdfBlob(`/certificates/${cert.id}/download/`);
   const url = URL.createObjectURL(blob);
   const rawName = cert.student_name || cert.candidate_name || cert.full_name || "";
-  const safeName = rawName.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "");
   const a = document.createElement("a");
   a.style.display = "none";
   a.href = url;
-  a.download = safeName ? `Certificate_${safeName}.pdf` : `Certificate_${cert.certificate_id}.pdf`;
+  a.download = buildWingrooPdfFilename("Certificate", rawName, cert.certificate_id);
   document.body.appendChild(a);
   a.click();
   setTimeout(() => {

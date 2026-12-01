@@ -598,10 +598,10 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const rawName = studentName || "";
-      const safeName = rawName.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "");
+      const safeName = rawName.replace(/[^a-zA-Z0-9]+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "");
       const a = document.createElement('a');
       a.href = url;
-      a.download = safeName ? `Certificate_${safeName}.pdf` : `Certificate_${certSerial}.pdf`;
+      a.download = safeName ? `Wingroo-Certificate-${safeName}.pdf` : `Wingroo-Certificate-${certSerial}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();

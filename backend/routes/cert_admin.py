@@ -453,11 +453,8 @@ def preview(pk):
     data = snapshot_data(internship)
     pdf_bytes = render_certificate_pdf(data, date.today(), certificate_id="PREVIEW")
 
-    student_name = data.get("student_name") or "Candidate"
-    safe_name = "".join(c for c in student_name if c.isalnum() or c in (" ", "_", "-")).strip().replace(" ", "_")
-    while "__" in safe_name:
-        safe_name = safe_name.replace("__", "_")
-    preview_filename = f"Certificate_Preview_{safe_name}.pdf" if safe_name else "Certificate_Preview.pdf"
+    from services.filename_utils import build_wingroo_pdf_filename
+    preview_filename = build_wingroo_pdf_filename("Certificate-Preview", data.get("student_name") or "Candidate")
 
     response = make_response(pdf_bytes)
     response.headers["Content-Type"] = "application/pdf"
@@ -581,10 +578,8 @@ def admin_appointment_letter(pk):
         from services.appointment_letter import render_appointment_letter_pdf
         pdf_bytes = render_appointment_letter_pdf(candidate_data)
 
-        safe_name = "".join(c for c in user.full_name if c.isalnum() or c in (" ", "_", "-")).strip().replace(" ", "_")
-        while "__" in safe_name:
-            safe_name = safe_name.replace("__", "_")
-        appt_filename = f"Appointment_Letter_{safe_name}.pdf" if safe_name else "Appointment_Letter.pdf"
+        from services.filename_utils import build_wingroo_pdf_filename
+        appt_filename = build_wingroo_pdf_filename("Appointment-Letter", user.full_name)
         response = make_response(pdf_bytes)
         response.headers["Content-Type"] = "application/pdf"
         response.headers["Content-Disposition"] = f'inline; filename="{appt_filename}"'
