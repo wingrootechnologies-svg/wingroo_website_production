@@ -118,3 +118,53 @@ def sync_to_google_sheet(form_type, data, sheet_name=None):
         async_send_lead_notification(form_type, data)
     except Exception as email_err:
         logger.warning(f"[Email Notification Dispatch Warning] {email_err}")
+
+
+def sync_student_registration_to_sheet(user, host_url=None):
+    """
+    Syncs all Certification & Verification candidate registration/profile details
+    to the 'Student Registration' tab in Google Sheets.
+    """
+    from flask import request as flask_request
+    from services.auth import student_data
+
+    resolved_host = host_url
+    if not resolved_host:
+        try:
+            resolved_host = flask_request.host_url.rstrip("/") if flask_request else "https://backend.wingrootechnologies.com"
+        except Exception:
+            resolved_host = "https://backend.wingrootechnologies.com"
+
+    sd = student_data(user, resolved_host)
+    cert = sd.get("certificate") or {}
+
+    def safe_media_ref(val):
+        s = str(val or "").strip()
+        if s.startswith("data:"):
+            return "[Uploaded File]"
+        return s
+
+    sync_to_google_sheet("Student Registration", {
+        "id": sd.get("id"),
+        "full_name": sd.get("full_name") or "",
+        "gender": sd.get("gender") or "",
+        "email": sd.get("email") or "",
+        "phone": sd.get("mobile_number") or "",
+        "mobile_number": sd.get("mobile_number") or "",
+        "candidate_type": sd.get("candidate_type") or "",
+        "candidate_type_display": sd.get("candidate_type_display") or "",
+        "college_name": sd.get("college_name") or "",
+        "department": sd.get("department") or "",
+        "course": sd.get("course") or "",
+        "register_number": sd.get("register_number") or "",
+        "project_name": sd.get("project_name") or "",
+        "duration": sd.get("duration") or "",
+        "branch": sd.get("branch") or "",
+        "start_date": sd.get("start_date") or "",
+        "end_date": sd.get("end_date") or "",
+        "internship_mode": sd.get("internship_mode") or "",
+        "college_id_card": safe_media_ref(sd.get("college_id_card")),
+        "selfie_photo": safe_media_ref(sd.get("selfie_photo")),
+        "certificate_id": cert.get("certificate_id") or "",
+        "status": sd.get("status") or "REGISTERED",
+    })

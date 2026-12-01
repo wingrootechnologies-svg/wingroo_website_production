@@ -416,7 +416,7 @@ class BackendQATestCase(unittest.TestCase):
              patch("services.google_sheets.threading.Thread", SyncThread), \
              patch("services.email_service.async_send_lead_notification", side_effect=fake_email):
 
-            # 1. Certification & Verification registration -> 'Student Registration'
+            # 1. Certification & Verification registration -> 'Student Registration' with ALL details
             res_cert = self.client.post("/api/auth/register/", json={
                 "full_name": "Cert Tab User",
                 "email": cert_email,
@@ -424,11 +424,17 @@ class BackendQATestCase(unittest.TestCase):
                 "confirm_password": "QAPassword123!",
                 "candidate_code": "wingroo",
                 "mobile_number": "9876543210",
+                "candidate_type": "COLLEGE_INTERN",
+                "college_name": "PSG College of Technology",
+                "department": "CSE",
+                "course": "B.E",
+                "register_number": "711721104888",
                 "project_name": "Gen AI",
                 "duration": "15 Days Internship Program",
                 "branch": "100ft",
+                "start_date": "2026-12-01",
                 "internship_mode": "Offline",
-                "gender": "MALE",
+                "gender": "FEMALE",
             })
             self.assertEqual(res_cert.status_code, 201)
 
@@ -451,9 +457,24 @@ class BackendQATestCase(unittest.TestCase):
             gs.sync_to_google_sheet("Job Application", {"name": "Job Applicant", "email": "job@test.com"})
 
         self.assertEqual(len(captured_sheet_payloads), 6)
-        # First is Cert & Verify -> 'Student Registration'
-        self.assertEqual(captured_sheet_payloads[0]["form_type"], "Student Registration")
-        self.assertEqual(captured_sheet_payloads[0]["sheet_name"], "Student Registration")
+        # First is Cert & Verify -> 'Student Registration' with ALL fields
+        cert_sheet = captured_sheet_payloads[0]
+        self.assertEqual(cert_sheet["form_type"], "Student Registration")
+        self.assertEqual(cert_sheet["sheet_name"], "Student Registration")
+        for expected_key in [
+            "id", "full_name", "gender", "email", "phone", "mobile_number",
+            "candidate_type", "candidate_type_display", "college_name",
+            "department", "course", "register_number", "project_name",
+            "duration", "branch", "start_date", "end_date",
+            "internship_mode", "college_id_card", "selfie_photo",
+            "certificate_id", "status",
+        ]:
+            self.assertIn(expected_key, cert_sheet["data"])
+        self.assertEqual(cert_sheet["data"]["gender"], "FEMALE")
+        self.assertEqual(cert_sheet["data"]["duration"], "15 Days Internship Program")
+        self.assertEqual(cert_sheet["data"]["internship_mode"], "Offline")
+        self.assertEqual(cert_sheet["data"]["start_date"], "2026-12-01")
+        self.assertEqual(cert_sheet["data"]["register_number"], "711721104888")
         # Next 4 are Main Website -> 'Internship lead'
         for p in captured_sheet_payloads[1:5]:
             self.assertEqual(p["form_type"], "Internship lead")

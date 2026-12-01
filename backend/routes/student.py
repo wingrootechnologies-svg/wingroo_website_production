@@ -82,6 +82,11 @@ def profile():
 
         try:
             db.session.commit()
+            try:
+                from services.google_sheets import sync_student_registration_to_sheet
+                sync_student_registration_to_sheet(user, host_url)
+            except Exception as sheet_err:
+                print(f"[Google Sheet Hook Notice] {sheet_err}")
         except Exception as e:
             db.session.rollback()
             return jsonify({"detail": f"Failed to save profile: {str(e)}"}), 500

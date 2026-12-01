@@ -166,23 +166,10 @@ def register():
         user.last_login = datetime.datetime.now(datetime.timezone.utc)
         db.session.commit()
 
-        # Asynchronously sync new student registration to Google Spreadsheet
+        # Asynchronously sync all new student registration details to Google Spreadsheet
         try:
-            from services.google_sheets import sync_to_google_sheet
-            sync_to_google_sheet('Student Registration', {
-                'id': user.id,
-                'full_name': user.full_name,
-                'email': user.email,
-                'phone': data.get("mobile_number", ""),
-                'candidate_type': cand_type,
-                'college_name': profile.college_name,
-                'department': profile.department,
-                'course': profile.course,
-                'register_number': profile.register_number,
-                'project_name': internship.project_name if internship else '',
-                'branch': branch,
-                'status': 'REGISTERED'
-            })
+            from services.google_sheets import sync_student_registration_to_sheet
+            sync_student_registration_to_sheet(user, request.host_url.rstrip("/"))
         except Exception as sheet_err:
             print(f"[Google Sheet Hook Notice] {sheet_err}")
 
