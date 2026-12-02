@@ -830,6 +830,11 @@ export default function StudentFields({ values, onChange, account = false, isEdi
               maxLength={128}
               autoComplete="new-password"
             />
+          </div>
+          <p className="form-text mt-3 mb-3">
+            Use at least 6 characters. If you have an existing Wingroo main website account, enter the same password to automatically link your profile.
+          </p>
+          <div className="row g-3">
             <Field
               name="candidate_code"
               label="Candidate Code"
@@ -842,9 +847,6 @@ export default function StudentFields({ values, onChange, account = false, isEdi
               hideToggle={true}
             />
           </div>
-          <p className="form-text mt-3 mb-0">
-            Use at least 6 characters. If you have an existing Wingroo main website account, enter the same password to automatically link your profile.
-          </p>
         </section>
       )}
     </>
