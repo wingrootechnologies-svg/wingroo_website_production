@@ -2,6 +2,167 @@ import { useState, useRef, useEffect } from "react";
 import { Field } from "./Common";
 import { resolveMediaUrl } from "../services/api";
 
+export const PROJECT_OPTIONS = [
+  ["Artificial Intelligence and Machine Learning", "Artificial Intelligence and Machine Learning"],
+  ["Data Analytics", "Data Analytics"],
+  ["Data Science and Machine Learning", "Data Science and Machine Learning"],
+  ["Prompt Engineering", "Prompt Engineering"],
+  ["Vibe Coding", "Vibe Coding"],
+  ["Cyber Security", "Cyber Security"],
+  ["AWS", "AWS"],
+  ["Gen AI", "Gen AI"],
+];
+
+export const BRANCH_OPTIONS = [
+  ["100ft", "100ft"],
+  ["Hopes", "Hopes"],
+  ["Kuniyamuthur", "Kuniyamuthur"],
+];
+
+export const DURATION_OPTIONS = [
+  ["15 Days Internship Program", "15 Days Internship Program"],
+  ["1 Month Internship Program", "1 Month Internship Program"],
+  ["2 Months Internship Program", "2 Months Internship Program"],
+  ["3 Months Internship Program", "3 Months Internship Program"],
+  ["6 Months Internship Program", "6 Months Internship Program"],
+];
+
+function getDurationOptions(currentVal) {
+  if (!currentVal) return DURATION_OPTIONS;
+  const exists = DURATION_OPTIONS.some(([v]) => v.toLowerCase() === currentVal.toLowerCase());
+  if (exists) return DURATION_OPTIONS;
+  return [[currentVal, currentVal], ...DURATION_OPTIONS];
+}
+
+function getProjectOptions(currentVal) {
+  if (!currentVal) return PROJECT_OPTIONS;
+  const exists = PROJECT_OPTIONS.some(([v]) => v.toLowerCase() === currentVal.toLowerCase());
+  if (exists) return PROJECT_OPTIONS;
+  return [[currentVal, currentVal], ...PROJECT_OPTIONS];
+}
+
+function getBranchOptions(currentVal) {
+  if (!currentVal) return BRANCH_OPTIONS;
+  const exists = BRANCH_OPTIONS.some(([v]) => v.toLowerCase() === currentVal.toLowerCase());
+  if (exists) return BRANCH_OPTIONS;
+  return [[currentVal, currentVal], ...BRANCH_OPTIONS];
+}
+
+function EditableProjectSelect({ value, onChange, options }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    function handleClickOutside(e) {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setIsOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const filtered = options.filter(
+    ([val, label]) =>
+      !value ||
+      val.toLowerCase().includes(value.toLowerCase()) ||
+      label.toLowerCase().includes(value.toLowerCase())
+  );
+
+  return (
+    <div ref={containerRef} className="position-relative w-100">
+      <div className="position-relative d-flex align-items-center">
+        <input
+          id="field-project_name"
+          name="project_name"
+          type="text"
+          className="form-control"
+          placeholder="Type or select project name"
+          value={value || ""}
+          onChange={(e) => {
+            onChange(e);
+            setIsOpen(true);
+          }}
+          onFocus={() => setIsOpen(true)}
+          required
+          maxLength={150}
+          autoComplete="off"
+          style={{ paddingRight: "38px" }}
+        />
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label="Toggle project options"
+          className="position-absolute end-0 top-0 bottom-0 d-flex align-items-center px-3 text-secondary"
+          style={{ cursor: "pointer", zIndex: 5 }}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsOpen((prev) => !prev);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setIsOpen((prev) => !prev);
+            }
+          }}
+        >
+          <i
+            className={`bi bi-chevron-${isOpen ? "up" : "down"} text-muted`}
+            style={{ fontSize: "0.85rem", transition: "transform 0.2s ease" }}
+          ></i>
+        </div>
+      </div>
+
+      {isOpen && (
+        <ul
+          className="dropdown-menu show w-100 shadow border mt-1"
+          style={{
+            maxHeight: "240px",
+            overflowY: "auto",
+            zIndex: 1055,
+            display: "block",
+            borderRadius: "12px",
+            padding: "6px 0",
+          }}
+        >
+          <li className="dropdown-header small text-uppercase text-secondary fw-bold px-3 py-1">
+            Standard Project Domains
+          </li>
+          {filtered.length > 0 ? (
+            filtered.map(([val, label]) => {
+              const isSelected = (value || "").toLowerCase() === val.toLowerCase();
+              return (
+                <li key={val}>
+                  <button
+                    type="button"
+                    className={`dropdown-item px-3 py-2 small d-flex align-items-center justify-content-between ${
+                      isSelected ? "active fw-semibold" : ""
+                    }`}
+                    onClick={() => {
+                      onChange({ target: { name: "project_name", value: val } });
+                      setIsOpen(false);
+                    }}
+                  >
+                    <span>{label}</span>
+                    {isSelected && <i className="bi bi-check2 ms-2"></i>}
+                  </button>
+                </li>
+              );
+            })
+          ) : (
+            <li>
+              <div className="dropdown-item px-3 py-2 small text-muted fst-italic">
+                Custom Domain: "{value}"
+              </div>
+            </li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // Client-side image resize helper to keep payloads lightweight & fast
 function resizeImage(file, maxWidth = 900, maxHeight = 900, quality = 0.85) {
   return new Promise((resolve) => {
@@ -53,7 +214,7 @@ function resizeImage(file, maxWidth = 900, maxHeight = 900, quality = 0.85) {
   });
 }
 
-export default function StudentFields({ values, onChange, account = false }) {
+export default function StudentFields({ values, onChange, account = false, isEdit = false }) {
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [cameraLoading, setCameraLoading] = useState(false);
@@ -285,16 +446,12 @@ export default function StudentFields({ values, onChange, account = false }) {
     },
     {
       title: currentConfig.projectTitle,
-      fields: account
-        ? [
-            ["project_name", currentConfig.projectLabel, "text", 150, "Enter project name"],
-            ["start_date", "Start date", "date", null, ""],
-          ]
-        : [
-            ["project_name", currentConfig.projectLabel, "text", 150, "Enter project name"],
-            ["start_date", "Start date", "date", null, ""],
-            ["end_date", "End date (Admin set)", "date", null, ""],
-          ],
+      fields: [
+        ["project_name", currentConfig.projectLabel, "select", 150, "Select project"],
+        ["duration", "Internship Program Duration", "select", 60, "Select duration"],
+        ["branch", "Branch / Location", "select", 50, "Select branch"],
+        ["start_date", "Start Date (Joining Date)", "date", null, ""],
+      ],
     },
   ];
 
@@ -349,33 +506,115 @@ export default function StudentFields({ values, onChange, account = false }) {
             {title}
           </h2>
           <div className="row g-3">
-            {fields.map(([name, label, type, maxLength, placeholder]) => (
-              <Field
-                key={name}
-                name={name}
-                label={label}
-                type={type === "select" ? "text" : type}
-                maxLength={maxLength}
-                placeholder={placeholder}
-                value={values[name]}
-                onChange={onChange}
-                options={
-                  name === "gender"
-                    ? [
-                        ["FEMALE", "Female"],
-                        ["MALE", "Male"],
-                      ]
-                    : undefined
-                }
-                pattern={name === "mobile_number" ? "[+]?[0-9]{10,15}" : undefined}
-                min={name === "end_date" ? values.start_date : undefined}
-              />
-            ))}
+            {fields.map(([name, label, type, maxLength, placeholder]) => {
+              const isProject = name === "project_name";
+
+              return (
+                <div key={name} className="col-12 col-md-6">
+                  <div className="d-flex flex-column h-100">
+                    <label className="form-label" htmlFor={`field-${name}`}>
+                      {label} *
+                    </label>
+
+                    {isProject && isEdit ? (
+                      <EditableProjectSelect
+                        value={values[name]}
+                        onChange={onChange}
+                        options={PROJECT_OPTIONS}
+                      />
+                    ) : type === "select" ? (
+                      <select
+                        id={`field-${name}`}
+                        className="form-select"
+                        name={name}
+                        value={values[name] || ""}
+                        onChange={onChange}
+                        required
+                      >
+                        <option value="">Select…</option>
+                        {(name === "gender"
+                          ? [
+                              ["FEMALE", "Female"],
+                              ["MALE", "Male"],
+                            ]
+                          : name === "project_name"
+                          ? getProjectOptions(values[name])
+                          : name === "duration"
+                          ? getDurationOptions(values[name])
+                          : name === "branch"
+                          ? getBranchOptions(values[name])
+                          : []
+                        ).map(([v, l]) => (
+                          <option key={v} value={v}>
+                            {l}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        id={`field-${name}`}
+                        className="form-control"
+                        name={name}
+                        type={type}
+                        placeholder={placeholder}
+                        value={values[name] || ""}
+                        onChange={onChange}
+                        required
+                        maxLength={maxLength}
+                        pattern={name === "mobile_number" ? "[+]?[0-9]{10,15}" : undefined}
+                        min={name === "end_date" ? values.start_date : undefined}
+                      />
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+
+            {index === 2 && (
+              <div className="col-12 col-md-6">
+                <label className="form-label d-block fw-semibold mb-2">
+                  Internship Mode <span className="text-danger">*</span>
+                </label>
+                <div className="d-flex align-items-center gap-4 p-2 bg-light rounded border">
+                  <div className="form-check mb-0">
+                    <input
+                      className="form-check-input"
+                      type="radio"
+                      name="internship_mode"
+                      id="mode-offline"
+                      value="Offline"
+                      checked={values.internship_mode !== "Online"}
+                      onChange={onChange}
+                    />
+                    <label className="form-check-label fw-semibold text-primary cursor-pointer" htmlFor="mode-offline">
+                      <i className="bi bi-building me-1"></i> Offline
+                    </label>
+                  </div>
+                  <div className="form-check mb-0">
+                    <input
+                      className="form-check-input"
+                      type="radio"
+                      name="internship_mode"
+                      id="mode-online"
+                      value="Online"
+                      checked={values.internship_mode === "Online"}
+                      onChange={onChange}
+                    />
+                    <label className="form-check-label fw-semibold text-success cursor-pointer" htmlFor="mode-online">
+                      <i className="bi bi-laptop me-1"></i> Online
+                    </label>
+                  </div>
+                </div>
+                <small className="form-text text-muted">
+                  Select Offline to attend at Wingroo office, or Online for virtual attendance.
+                </small>
+              </div>
+            )}
           </div>
-          {index === 2 && account && (
+          {index === 2 && (
             <p className="form-text mt-3 mb-0 text-muted">
               <i className="bi bi-info-circle me-1"></i>
-              Note: Internship End date will be verified and fixed by the Wingroo Administrator.
+              Note: Internship End date will be verified and assigned by the Wingroo Administrator upon completion.
             </p>
           )}
         </section>
@@ -592,8 +831,24 @@ export default function StudentFields({ values, onChange, account = false }) {
               autoComplete="new-password"
             />
           </div>
-          <p className="form-text mt-3 mb-0">
+          <p className="form-text mt-3 mb-3">
             Use at least 6 characters. If you have an existing Wingroo main website account, enter the same password to automatically link your profile.
+          </p>
+          <div className="row g-3">
+            <Field
+              name="candidate_code"
+              label="Candidate Code"
+              type="password"
+              placeholder="Enter candidate code"
+              value={values.candidate_code}
+              onChange={onChange}
+              maxLength={64}
+              autoComplete="new-password"
+              hideToggle={true}
+            />
+          </div>
+          <p className="form-text mt-2 mb-0">
+            Note: This candidate code will be provided by the Wingroo team.
           </p>
         </section>
       )}

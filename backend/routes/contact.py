@@ -254,7 +254,7 @@ def submit_contact():
                 'subject': subject,
                 'message': message,
                 'status': 'Under Review'
-            })
+            }, sheet_name='Internship lead')
         except Exception as sheet_err:
             print(f"[Google Sheet Hook Notice] {sheet_err}")
 

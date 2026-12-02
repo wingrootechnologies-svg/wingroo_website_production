@@ -1,3 +1,4 @@
+import hmac
 from datetime import date
 from flask import Blueprint, request, jsonify, current_app, g
 from models import db, User, StudentProfile, Internship
@@ -14,6 +15,7 @@ def register():
     full_name = data.get("full_name", "").strip()
     password = data.get("password", "")
     confirm_password = data.get("confirm_password", "")
+    candidate_code = str(data.get("candidate_code") or "").strip()
 
     if not email:
         return jsonify({"email": ["Email is required."]}), 400
@@ -25,6 +27,12 @@ def register():
         return jsonify({"confirm_password": ["Passwords do not match."]}), 400
     if len(password) < 6:
         return jsonify({"password": ["Password must be at least 6 characters."]}), 400
+
+    expected_code = str(current_app.config.get("CANDIDATE_REGISTRATION_CODE", "wingroo")).strip()
+    if not candidate_code:
+        return jsonify({"candidate_code": ["Candidate code is required."]}), 400
+    if not hmac.compare_digest(candidate_code, expected_code):
+        return jsonify({"candidate_code": ["Invalid candidate code. Please contact administration."]}), 400
 
     existing_user = User.query.filter(db.func.lower(User.email) == email).first()
     if existing_user:
@@ -85,6 +93,12 @@ def register():
             db.session.add(user)
             db.session.flush()
 
+        branch = data.get("branch", "100ft")
+        reporting_time = data.get("reporting_time", "11:00 AM")
+        internship_mode = data.get("internship_mode", "Offline")
+        duration = data.get("duration", "15 Days Internship Program")
+        project_name = data.get("project_name", "") or "Artificial Intelligence and Machine Learning"
+
         profile = StudentProfile.query.filter_by(user_id=user.id).first()
         if not profile:
             profile = StudentProfile(
@@ -98,10 +112,20 @@ def register():
                 register_number=reg_no,
                 college_id_card=college_id_path,
                 selfie_photo=selfie_path,
+                branch=branch,
+                reporting_time=reporting_time,
+                internship_mode=internship_mode,
+                duration=duration,
+                initial_password=password,
             )
             db.session.add(profile)
         else:
             profile.candidate_type = cand_type
+            profile.branch = branch
+            profile.reporting_time = reporting_time
+            profile.internship_mode = internship_mode
+            profile.duration = duration
+            profile.initial_password = password
             if data.get("mobile_number"): profile.mobile_number = data.get("mobile_number")
             if data.get("college_name"): profile.college_name = data.get("college_name")
             if data.get("department"): profile.department = data.get("department")
@@ -114,15 +138,23 @@ def register():
         if not internship:
             internship = Internship(
                 student=user,
-                project_name=data.get("project_name", "") or "Full Stack Web Development",
+                project_name=project_name,
                 start_date=start_date,
                 end_date=end_date,
                 status="REGISTERED",
+                branch=branch,
+                reporting_time=reporting_time,
+                internship_mode=internship_mode,
+                duration=duration,
             )
             db.session.add(internship)
         else:
-            internship.project_name = data.get("project_name", "") or internship.project_name
+            internship.project_name = project_name
+            internship.branch = branch
             internship.start_date = start_date
+            internship.reporting_time = reporting_time
+            internship.internship_mode = internship_mode
+            internship.duration = duration
             if end_date:
                 internship.end_date = end_date
             internship.status = "REGISTERED"
@@ -134,22 +166,10 @@ def register():
         user.last_login = datetime.datetime.now(datetime.timezone.utc)
         db.session.commit()
 
-        # Asynchronously sync new student registration to Google Spreadsheet
+        # Asynchronously sync all new student registration details to Google Spreadsheet
         try:
-            from services.google_sheets import sync_to_google_sheet
-            sync_to_google_sheet('Student Registration', {
-                'id': user.id,
-                'full_name': user.full_name,
-                'email': user.email,
-                'phone': data.get("mobile_number", ""),
-                'candidate_type': cand_type,
-                'college_name': profile.college_name,
-                'department': profile.department,
-                'course': profile.course,
-                'register_number': profile.register_number,
-                'project_name': internship.project_name if internship else '',
-                'status': 'REGISTERED'
-            })
+            from services.google_sheets import sync_student_registration_to_sheet
+            sync_student_registration_to_sheet(user, request.host_url.rstrip("/"))
         except Exception as sheet_err:
             print(f"[Google Sheet Hook Notice] {sheet_err}")
 
@@ -165,7 +185,7 @@ def register():
 
         return jsonify({
             "success": True,
-            "message": "Registration successful! Welcome to Wingroo.",
+            "message": "Registration submitted successfully! Your application is pending administrator approval. You will receive your official Appointment Letter and login credentials via email once approved.",
             "access": access_token,
             "refresh": refresh_token,
             "user": {
@@ -178,6 +198,7 @@ def register():
                 "candidate_type": cand_type,
                 "candidate_type_display": cand_display,
                 "register_number": profile.register_number,
+                "status": "REGISTERED",
             }
         }), 201
     except Exception as e:
@@ -238,6 +259,12 @@ def candidate_register():
             default_course = "Internship Program"
             cand_display = "Internship & Event Candidate"
 
+        branch = data.get("branch", "100ft")
+        reporting_time = data.get("reporting_time", "11:00 AM")
+        internship_mode = data.get("internship_mode", "Offline")
+        duration = data.get("duration", "15 Days Internship Program")
+        project_name = data.get("technology") or data.get("project_name") or ("Client Project Deliverables" if candidate_type == "PROJECT_CLIENT" else "Artificial Intelligence and Machine Learning")
+
         profile = StudentProfile(
             user=user,
             candidate_type=candidate_type,
@@ -247,22 +274,31 @@ def candidate_register():
             department=data.get("department") or default_dept,
             course=data.get("course") or default_course,
             register_number=auto_reg_no,
+            branch=branch,
+            reporting_time=reporting_time,
+            internship_mode=internship_mode,
+            duration=duration,
+            initial_password=password,
         )
         db.session.add(profile)
 
         internship = Internship(
             student=user,
-            project_name=data.get("technology") or data.get("project_name") or ("Client Project Deliverables" if candidate_type == "PROJECT_CLIENT" else "Internship Program"),
+            project_name=project_name,
             start_date=date.today(),
             status="REGISTERED",
+            branch=branch,
+            reporting_time=reporting_time,
+            internship_mode=internship_mode,
+            duration=duration,
         )
         db.session.add(internship)
         db.session.commit()
 
-        # Asynchronously sync candidate registration to Google Spreadsheet
+        # Asynchronously sync main website candidate registration to 'Internship lead' tab
         try:
             from services.google_sheets import sync_to_google_sheet
-            sync_to_google_sheet('Student Registration', {
+            sync_to_google_sheet('Website Candidate Registration', {
                 'id': user.id,
                 'full_name': user.full_name,
                 'email': user.email,
@@ -273,15 +309,16 @@ def candidate_register():
                 'course': profile.course,
                 'register_number': profile.register_number,
                 'project_name': internship.project_name if internship else '',
+                'branch': branch,
                 'status': 'REGISTERED'
-            })
+            }, sheet_name='Internship lead')
         except Exception as sheet_err:
             print(f"[Google Sheet Hook Notice] {sheet_err}")
 
         access_token, refresh_token = generate_tokens(user)
         return jsonify({
             "success": True,
-            "message": "Account created successfully! Welcome to Wingroo.",
+            "message": "Registration submitted successfully! Your application is pending administrator approval. You will receive your official Appointment Letter and login credentials via email once approved.",
             "access": access_token,
             "refresh": refresh_token,
             "user": {

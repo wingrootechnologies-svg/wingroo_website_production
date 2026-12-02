@@ -9,6 +9,7 @@ or:
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 # If DATABASE_URL is not provided, use a clean SQLite database for isolated QA testing
 if not os.getenv("DATABASE_URL"):
@@ -23,11 +24,35 @@ from services.storage import save_base64_file
 class BackendQATestCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # Prevent automated QA tests from writing dummy rows to live Google Sheets or sending real emails
+        cls._sheet_patcher = patch("services.google_sheets.post_to_google_sheet", return_value=(True, "qa-mocked"))
+        cls._lead_email_patcher = patch("services.email_service.async_send_lead_notification")
+        cls._appt_email_patcher = patch("services.email_service.async_send_appointment_letter")
+        cls._sheet_patcher.start()
+        cls._lead_email_patcher.start()
+        cls._appt_email_patcher.start()
+
         cls.app = create_app()
         cls.app.config["TESTING"] = True
         cls.client = cls.app.test_client()
         with cls.app.app_context():
             db.create_all()
+            try:
+                db.session.execute(db.text("ALTER TABLE accounts_studentprofile ADD COLUMN duration VARCHAR(60) DEFAULT '15 Days Internship Program'"))
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
+            try:
+                db.session.execute(db.text("ALTER TABLE internships_internship ADD COLUMN duration VARCHAR(60) DEFAULT '15 Days Internship Program'"))
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._appt_email_patcher.stop()
+        cls._lead_email_patcher.stop()
+        cls._sheet_patcher.stop()
 
     def test_01_health_check(self):
         """QA Test: /api/health must return 200 and healthy status"""
@@ -99,6 +124,394 @@ class BackendQATestCase(unittest.TestCase):
         self.assertIsNone(save_base64_file(None, "uploads"))
         self.assertIsNone(save_base64_file("", "uploads"))
         self.assertEqual(save_base64_file("already_saved_path.jpg", "uploads"), "already_saved_path.jpg")
+
+    def test_10_duration_title_and_display_formatters(self):
+        """QA Test: All 5 duration options format accurately in title and table"""
+        from services.appointment_letter import format_program_selection_title, format_duration_display
+        test_cases = [
+            ("15 Days Internship Program", "15-Day Offline Internship Program", "15 Days Internship Program"),
+            ("1 Month Internship Program", "1-Month Offline Internship Program", "1 Month Internship Program"),
+            ("2 Months Internship Program", "2-Month Offline Internship Program", "2 Months Internship Program"),
+            ("3 Months Internship Program", "3-Month Offline Internship Program", "3 Months Internship Program"),
+            ("6 Months Internship Program", "6-Month Offline Internship Program", "6 Months Internship Program"),
+        ]
+        for input_val, expected_title, expected_display in test_cases:
+            title = format_program_selection_title(input_val, mode="Offline")
+            display = format_duration_display(input_val)
+            self.assertEqual(title, expected_title)
+            self.assertEqual(display, expected_display)
+
+            online_title = format_program_selection_title(input_val, mode="Online")
+            self.assertIn("Online", online_title)
+
+    def test_11_appointment_letter_pdf_rendering(self):
+        """QA Test: Appointment letter PDF renders cleanly with chosen duration"""
+        from services.appointment_letter import render_appointment_letter_pdf
+        for dur in ["15 Days Internship Program", "1 Month Internship Program", "6 Months Internship Program"]:
+            data = {
+                "name": "QA Karthipan",
+                "email": "karthipan@test.com",
+                "register_number": "877667",
+                "project_name": "Prompt Engineering",
+                "internship_mode": "Offline",
+                "duration": dur,
+                "branch": "100ft",
+                "reporting_time": "11:00 AM",
+                "start_date": "2026-11-24",
+                "password": "Password123!",
+            }
+            pdf_bytes = render_appointment_letter_pdf(data)
+            self.assertTrue(isinstance(pdf_bytes, bytes))
+            self.assertTrue(len(pdf_bytes) > 20000)
+            self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+
+    def test_12_email_appointment_letter_templates(self):
+        """QA Test: HTML and Plain text emails render chosen duration dynamically and include Tatabad address"""
+        from services.email_service import build_appointment_letter_html, build_appointment_letter_plain
+        data = {
+            "name": "QA Student",
+            "email": "qastudent@test.com",
+            "project_name": "Data Analytics",
+            "duration": "1 Month Internship Program",
+            "internship_mode": "Offline",
+            "start_date": "2026-11-25",
+            "reporting_time": "11:00 AM",
+            "branch": "100ft",
+            "password": "TempPassword123!",
+        }
+        html = build_appointment_letter_html(data)
+        plain = build_appointment_letter_plain(data)
+
+        self.assertIn("1-Month Offline Internship Program", html)
+        self.assertIn("1 Month Internship Program", html)
+        self.assertIn("1-Month Offline Internship Program", plain)
+        self.assertIn("1 Month Internship Program", plain)
+        self.assertIn("Tatabad", html)
+        self.assertIn("Tatabad", plain)
+
+    def test_13_office_address_tatabad_consistency(self):
+        """QA Test: Tatabad office address is set across appointment letter and email venue maps"""
+        from services.appointment_letter import VENUE_MAP as AL_VENUE_MAP
+        from services.email_service import VENUE_MAP as EM_VENUE_MAP
+        expected = "2nd Floor, SS Complex, 64/1, 7th Street, Tatabad, Coimbatore, Tamil Nadu 641012"
+        self.assertEqual(AL_VENUE_MAP["100ft"], expected)
+        self.assertEqual(EM_VENUE_MAP["100ft"], expected)
+
+    def test_14_registration_with_duration_and_approval_workflow(self):
+        """QA Test: Registration with duration persists to DB and approval workflow succeeds"""
+        test_email = "qa_automated_worker@wingrootech.com"
+        reg_payload = {
+            "full_name": "QA Worker",
+            "email": test_email,
+            "password": "QAPassword123!",
+            "confirm_password": "QAPassword123!",
+            "candidate_code": "wingroo",
+            "mobile_number": "9876543210",
+            "candidate_type": "COLLEGE_INTERN",
+            "college_name": "Government College of Technology",
+            "department": "IT",
+            "course": "B.Tech",
+            "project_name": "Artificial Intelligence and Machine Learning",
+            "duration": "3 Months Internship Program",
+            "branch": "100ft",
+            "reporting_time": "11:00 AM",
+            "internship_mode": "Offline",
+            "gender": "MALE",
+        }
+
+        with self.app.app_context():
+            u = User.query.filter_by(email=test_email).first()
+            if u:
+                db.session.delete(u)
+                db.session.commit()
+
+        res = self.client.post("/api/auth/register/", json=reg_payload)
+        self.assertEqual(res.status_code, 201)
+        access_token = res.get_json().get("access")
+
+        headers = {"Authorization": f"Bearer {access_token}"}
+        prof_res = self.client.get("/api/student/profile/", headers=headers)
+        self.assertEqual(prof_res.status_code, 200)
+        prof_data = prof_res.get_json()
+        self.assertEqual(prof_data.get("duration"), "3 Months Internship Program")
+        self.assertEqual(prof_data.get("full_name"), "QA Worker")
+
+        # Blocked before approval
+        appt_before = self.client.get("/api/student/appointment-letter/", headers=headers)
+        self.assertEqual(appt_before.status_code, 403)
+
+        # Admin approve
+        user_id = prof_data["id"]
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        appr_res = self.client.post(f"/api/admin/students/{user_id}/approve/", headers=admin_headers)
+        self.assertEqual(appr_res.status_code, 200)
+
+        # Unlocked after approval
+        appt_after = self.client.get("/api/student/appointment-letter/", headers=headers)
+        self.assertEqual(appt_after.status_code, 200)
+        self.assertEqual(appt_after.content_type, "application/pdf")
+
+        # Cleanup
+        with self.app.app_context():
+            u = db.session.get(User, user_id) if hasattr(db.session, "get") else User.query.get(user_id)
+            if u:
+                db.session.delete(u)
+                db.session.commit()
+
+    def test_15_watermark_in_appointment_letter_and_certificate(self):
+        """QA Test: Wingroo logo watermark renders in appointment letter and certificate PDFs"""
+        from services.appointment_letter import render_appointment_letter_pdf
+        from services.pdf import render_certificate_pdf
+        from datetime import date
+
+        letter_data = {
+            "name": "Watermark Tester",
+            "email": "wm@test.com",
+            "project_name": "Full Stack Web Development",
+            "duration": "1 Month Internship Program",
+            "internship_mode": "Offline",
+            "branch": "100ft",
+            "reporting_time": "11:00 AM",
+            "start_date": "2026-11-25",
+            "password": "Password123!",
+        }
+        pdf_bytes = render_appointment_letter_pdf(letter_data)
+        self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+        self.assertGreater(len(pdf_bytes), 25000)
+
+        cert_data = {
+            "student_name": "Watermark Tester",
+            "gender": "MALE",
+            "candidate_type": "COLLEGE_INTERN",
+            "institution_name": "Anna University",
+            "department": "Computer Science",
+            "course": "B.E",
+            "register_number": "710721104999",
+            "project_name": "Full Stack Web Development",
+            "start_date": "2026-11-01",
+            "end_date": "2026-11-30",
+            "selfie_photo": None,
+            "college_id_card": None,
+        }
+        with self.app.app_context():
+            cert_bytes = render_certificate_pdf(cert_data, issue_date=date.today(), certificate_id="WT-CERT-WM-001")
+            self.assertTrue(cert_bytes.startswith(b"%PDF"))
+            self.assertGreater(len(cert_bytes), 25000)
+
+    def test_16_registration_without_reporting_time_and_custom_project(self):
+        """QA Test: Candidate registers without reporting_time and with a custom project name"""
+        test_email = "custom_proj_worker@wingrootech.com"
+        reg_payload = {
+            "full_name": "Custom Project Worker",
+            "email": test_email,
+            "password": "QAPassword123!",
+            "confirm_password": "QAPassword123!",
+            "candidate_code": "wingroo",
+            "mobile_number": "9123456780",
+            "candidate_type": "COLLEGE_INTERN",
+            "college_name": "PSG College of Technology",
+            "department": "CSE",
+            "course": "B.E",
+            "project_name": "Autonomous Drone Fleet Management",
+            "duration": "6 Months Internship Program",
+            "branch": "Hopes",
+            # Notice: NO reporting_time passed in payload (as requested in Requirement 1)
+            "internship_mode": "Offline",
+            "gender": "FEMALE",
+        }
+
+        with self.app.app_context():
+            u = User.query.filter_by(email=test_email).first()
+            if u:
+                db.session.delete(u)
+                db.session.commit()
+
+        res = self.client.post("/api/auth/register/", json=reg_payload)
+        self.assertEqual(res.status_code, 201)
+        access_token = res.get_json().get("access")
+
+        headers = {"Authorization": f"Bearer {access_token}"}
+        prof_res = self.client.get("/api/student/profile/", headers=headers)
+        self.assertEqual(prof_res.status_code, 200)
+        prof_data = prof_res.get_json()
+        self.assertEqual(prof_data.get("project_name"), "Autonomous Drone Fleet Management")
+        self.assertEqual(prof_data.get("duration"), "6 Months Internship Program")
+        # Ensure reporting_time safely defaulted
+        self.assertEqual(prof_data.get("reporting_time"), "11:00 AM")
+
+        # Cleanup
+        with self.app.app_context():
+            u = User.query.filter_by(email=test_email).first()
+            if u:
+                db.session.delete(u)
+                db.session.commit()
+
+    def test_17_candidate_code_validation(self):
+        """QA Test: Registration requires secret candidate code without revealing it"""
+        test_email = "code_gate_tester@wingrootech.com"
+        base_payload = {
+            "full_name": "Code Gate Tester",
+            "email": test_email,
+            "password": "QAPassword123!",
+            "confirm_password": "QAPassword123!",
+            "mobile_number": "9876543210",
+            "candidate_type": "COLLEGE_INTERN",
+            "college_name": "PSG College of Technology",
+            "department": "CSE",
+            "course": "B.E",
+            "project_name": "Gen AI",
+            "duration": "15 Days Internship Program",
+            "branch": "100ft",
+            "internship_mode": "Offline",
+            "gender": "MALE",
+        }
+
+        with self.app.app_context():
+            u = User.query.filter_by(email=test_email).first()
+            if u:
+                db.session.delete(u)
+                db.session.commit()
+
+        # 1. Missing candidate_code -> 400
+        res_missing = self.client.post("/api/auth/register/", json=base_payload)
+        self.assertEqual(res_missing.status_code, 400)
+        self.assertNotIn("wingroo", res_missing.get_data(as_text=True).lower())
+
+        # 2. Wrong candidate_code -> 400, must not leak expected code
+        bad_payload = dict(base_payload, candidate_code="wrongcode")
+        res_wrong = self.client.post("/api/auth/register/", json=bad_payload)
+        self.assertEqual(res_wrong.status_code, 400)
+        self.assertNotIn("wingroo", res_wrong.get_data(as_text=True).lower())
+
+        # 3. Valid candidate_code -> 201
+        ok_payload = dict(base_payload, candidate_code="wingroo")
+        res_ok = self.client.post("/api/auth/register/", json=ok_payload)
+        self.assertEqual(res_ok.status_code, 201)
+
+        # Cleanup
+        with self.app.app_context():
+            u = User.query.filter_by(email=test_email).first()
+            if u:
+                db.session.delete(u)
+                db.session.commit()
+
+    def test_18_google_sheets_tab_routing(self):
+        """QA Test: Main website forms route to 'Internship lead' tab; Cert & Verify registration routes to 'Student Registration'"""
+        from unittest.mock import patch
+        import services.google_sheets as gs
+
+        captured_sheet_payloads = []
+        captured_emails = []
+
+        def fake_post(payload):
+            captured_sheet_payloads.append(payload)
+            return True, "mocked"
+
+        def fake_email(form_type, data):
+            captured_emails.append((form_type, data))
+
+        cert_email = "cert_tab_tester@wingrootech.com"
+        site_email = "site_tab_tester@wingrootech.com"
+        with self.app.app_context():
+            for em in (cert_email, site_email):
+                u = User.query.filter_by(email=em).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
+        class SyncThread:
+            def __init__(self, target=None, args=(), **kwargs):
+                self._target = target
+                self._args = args
+            def start(self):
+                if self._target:
+                    self._target(*self._args)
+
+        with patch("services.google_sheets.post_to_google_sheet", side_effect=fake_post), \
+             patch("services.google_sheets.threading.Thread", SyncThread), \
+             patch("services.email_service.async_send_lead_notification", side_effect=fake_email):
+
+            # 1. Certification & Verification registration -> 'Student Registration' with ALL details
+            res_cert = self.client.post("/api/auth/register/", json={
+                "full_name": "Cert Tab User",
+                "email": cert_email,
+                "password": "QAPassword123!",
+                "confirm_password": "QAPassword123!",
+                "candidate_code": "wingroo",
+                "mobile_number": "9876543210",
+                "candidate_type": "COLLEGE_INTERN",
+                "college_name": "PSG College of Technology",
+                "department": "CSE",
+                "course": "B.E",
+                "register_number": "711721104888",
+                "project_name": "Gen AI",
+                "duration": "15 Days Internship Program",
+                "branch": "100ft",
+                "start_date": "2026-12-01",
+                "internship_mode": "Offline",
+                "gender": "FEMALE",
+            })
+            self.assertEqual(res_cert.status_code, 201)
+
+            # 2. Main website portal registration -> 'Internship lead'
+            res_site = self.client.post("/api/auth/candidate-register/", json={
+                "full_name": "Main Site User",
+                "email": site_email,
+                "password": "QAPassword123!",
+                "confirm_password": "QAPassword123!",
+                "phone": "9876543211",
+                "college": "Demo College",
+            })
+            self.assertEqual(res_site.status_code, 201)
+
+            # 3. Direct helper check for other main website categories -> 'Internship lead'
+            for cat in ["Internship Application", "Contact Enquiry", "Event Registration"]:
+                gs.sync_to_google_sheet(cat, {"name": "Lead Tester", "email": "lead@test.com"}, sheet_name="Internship lead")
+
+            # 4. Careers & Job applications -> 'Job Application' tab
+            gs.sync_to_google_sheet("Job Application", {"name": "Job Applicant", "email": "job@test.com"})
+
+        self.assertEqual(len(captured_sheet_payloads), 6)
+        # First is Cert & Verify -> 'Student Registration' with ALL fields
+        cert_sheet = captured_sheet_payloads[0]
+        self.assertEqual(cert_sheet["form_type"], "Student Registration")
+        self.assertEqual(cert_sheet["sheet_name"], "Student Registration")
+        for expected_key in [
+            "id", "full_name", "gender", "email", "phone", "mobile_number",
+            "candidate_type", "candidate_type_display", "college_name",
+            "department", "course", "register_number", "project_name",
+            "duration", "branch", "start_date", "end_date",
+            "internship_mode", "college_id_card", "selfie_photo",
+            "certificate_id", "status",
+        ]:
+            self.assertIn(expected_key, cert_sheet["data"])
+        self.assertEqual(cert_sheet["data"]["gender"], "FEMALE")
+        self.assertEqual(cert_sheet["data"]["duration"], "15 Days Internship Program")
+        self.assertEqual(cert_sheet["data"]["internship_mode"], "Offline")
+        self.assertEqual(cert_sheet["data"]["start_date"], "2026-12-01")
+        self.assertEqual(cert_sheet["data"]["register_number"], "711721104888")
+        # Next 4 are Main Website -> 'Internship lead'
+        for p in captured_sheet_payloads[1:5]:
+            self.assertEqual(p["form_type"], "Internship lead")
+            self.assertEqual(p["sheet_name"], "Internship lead")
+            self.assertEqual(p["tab_name"], "Internship lead")
+            self.assertIn("lead_source", p["data"])
+        # Last is Careers/Job Application -> 'Job Application'
+        self.assertEqual(captured_sheet_payloads[5]["form_type"], "Job Application")
+        self.assertEqual(captured_sheet_payloads[5]["sheet_name"], "Job Application")
+
+        # Email categories preserve original form names
+        self.assertEqual(captured_emails[0][0], "Student Registration")
+        self.assertEqual(captured_emails[1][0], "Website Candidate Registration")
+        self.assertEqual([e[0] for e in captured_emails[2:]], ["Internship Application", "Contact Enquiry", "Event Registration", "Job Application"])
+
+        # Cleanup
+        with self.app.app_context():
+            for em in (cert_email, site_email):
+                u = User.query.filter_by(email=em).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
 
 
 if __name__ == "__main__":

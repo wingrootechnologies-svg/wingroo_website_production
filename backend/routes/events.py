@@ -148,7 +148,7 @@ def register_event():
                 'year': year,
                 'status': 'Confirmed',
                 'notes': notes
-            })
+            }, sheet_name='Internship lead')
         except Exception as sheet_err:
             print(f"[Google Sheet Hook Notice] {sheet_err}")
 

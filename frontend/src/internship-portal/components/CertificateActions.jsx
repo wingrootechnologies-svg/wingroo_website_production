@@ -5,25 +5,17 @@ import { Notice } from "./Common";
 export default function CertificateActions({ cert }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [url, setUrl] = useState(""),
     [message, setMessage] = useState("");
-  useEffect(
-    () => () => {
-      if (url) URL.revokeObjectURL(url);
-    },
-    [url],
-  );
+
   async function action(view) {
     setBusy(true);
     setError("");
     try {
-      if (view)
-        setUrl(
-          URL.createObjectURL(
-            await pdfBlob(`/certificates/${cert.id}/download/`),
-          ),
-        );
-      else {
+      if (view) {
+        const blob = await pdfBlob(`/certificates/${cert.id}/download/?view=1`);
+        const fileUrl = URL.createObjectURL(blob);
+        window.open(fileUrl, "_blank", "noopener,noreferrer");
+      } else {
         await downloadCertificate(cert);
         setMessage("Download started.");
       }
@@ -41,7 +33,7 @@ export default function CertificateActions({ cert }) {
           disabled={busy || cert.status === "REVOKED"}
           onClick={() => action(true)}
         >
-          {busy ? "Please wait…" : "View certificate"}
+          {busy ? "Opening…" : "View certificate ↗"}
         </button>
         <button
           className="btn btn-primary"
@@ -58,32 +50,6 @@ export default function CertificateActions({ cert }) {
         <Notice message={error} />
         <Notice message={message} type="success" />
       </div>
-      {url && (
-        <div className="mt-3">
-          <div className="d-flex justify-content-between align-items-center mb-2">
-            <a
-              href={url}
-              target="_blank"
-              rel="noreferrer"
-              className="btn btn-sm btn-outline-secondary"
-            >
-              Open in new tab ↗
-            </a>
-            <button
-              className="btn btn-sm btn-link text-danger text-decoration-none"
-              onClick={() => setUrl("")}
-            >
-              Close preview ✕
-            </button>
-          </div>
-          <iframe
-            className="pdf-frame w-100"
-            style={{ minHeight: "550px", border: "1px solid #dee2e6", borderRadius: "8px" }}
-            src={url}
-            title="Issued certificate PDF"
-          />
-        </div>
-      )}
     </>
   );
 }

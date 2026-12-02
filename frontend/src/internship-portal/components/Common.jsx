@@ -20,16 +20,26 @@ export function Notice({ message, type = "danger" }) {
 export function Status({ value }) {
   const color =
     {
-      REGISTERED: "secondary",
+      REGISTERED: "warning",
+      PENDING: "warning",
+      PENDING_APPROVAL: "warning",
+      APPROVED: "success",
+      REJECTED: "danger",
       IN_PROGRESS: "primary",
       COMPLETED: "success",
       CERTIFICATE_ISSUED: "success",
       VALID: "success",
       REVOKED: "danger",
     }[value] || "secondary";
+
+  const label =
+    value === "REGISTERED" || value === "PENDING_APPROVAL" || value === "PENDING"
+      ? "Pending Approval"
+      : value?.replaceAll("_", " ") || "Not issued";
+
   return (
     <span className={`badge text-bg-${color}`}>
-      {value?.replaceAll("_", " ") || "Not issued"}
+      {label}
     </span>
   );
 }
@@ -42,6 +52,7 @@ export function Field({
   options,
   required = true,
   maxLength,
+  hideToggle = false,
   ...rest
 }) {
   const [visible, setVisible] = useState(false);
@@ -76,14 +87,14 @@ export function Field({
             id={id}
             className="form-control"
             name={name}
-            type={type === "password" && visible ? "text" : type}
+            type={type === "password" && !hideToggle && visible ? "text" : type}
             value={value || ""}
             onChange={onChange}
             required={required}
             maxLength={maxLength}
           />
         )}
-        {type === "password" && (
+        {type === "password" && !hideToggle && (
           <button
             type="button"
             className="btn btn-outline-secondary"
