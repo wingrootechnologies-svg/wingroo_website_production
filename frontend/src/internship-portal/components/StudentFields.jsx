@@ -847,6 +847,9 @@ export default function StudentFields({ values, onChange, account = false, isEdi
               hideToggle={true}
             />
           </div>
+          <p className="form-text mt-2 mb-0">
+            Note: This candidate code will be provided by the Wingroo team.
+          </p>
         </section>
       )}
     </>
