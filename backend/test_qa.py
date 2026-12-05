@@ -513,6 +513,61 @@ class BackendQATestCase(unittest.TestCase):
                     db.session.delete(u)
             db.session.commit()
 
+    def test_19_admin_delete_candidate(self):
+        """QA Test: Admin can permanently delete a candidate from /api/admin/students/<pk>/"""
+        test_email = "delete_candidate_qa@wingrootech.com"
+        with self.app.app_context():
+            u = User.query.filter_by(email=test_email).first()
+            if u:
+                db.session.delete(u)
+                db.session.commit()
+
+        reg_res = self.client.post("/api/auth/register/", json={
+            "full_name": "Delete Candidate QA",
+            "email": test_email,
+            "password": "QAPassword123!",
+            "confirm_password": "QAPassword123!",
+            "candidate_code": "wingroo",
+            "mobile_number": "9876501234",
+            "candidate_type": "COLLEGE_INTERN",
+            "college_name": "PSG College of Technology",
+            "department": "CSE",
+            "course": "B.E",
+            "project_name": "Full Stack Web Development",
+            "duration": "1 Month Internship Program",
+            "branch": "100ft",
+            "internship_mode": "Offline",
+            "gender": "MALE",
+        })
+        self.assertEqual(reg_res.status_code, 201)
+        student_token = reg_res.get_json()["access"]
+        candidate_id = reg_res.get_json()["user"]["id"]
+
+        # Non-admin student cannot delete
+        unauth_del = self.client.delete(
+            f"/api/admin/students/{candidate_id}/",
+            headers={"Authorization": f"Bearer {student_token}"},
+        )
+        self.assertEqual(unauth_del.status_code, 403)
+
+        # Admin delete removes candidate and child records cleanly
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        del_res = self.client.delete(
+            f"/api/admin/students/{candidate_id}/",
+            headers=admin_headers,
+        )
+        self.assertEqual(del_res.status_code, 200)
+        self.assertTrue(del_res.get_json().get("success"))
+
+        # Confirm candidate is gone from detail and DB
+        after_get = self.client.get(
+            f"/api/admin/students/{candidate_id}/",
+            headers=admin_headers,
+        )
+        self.assertEqual(after_get.status_code, 404)
+        with self.app.app_context():
+            self.assertIsNone(User.query.filter_by(id=candidate_id).first())
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(BackendQATestCase)
