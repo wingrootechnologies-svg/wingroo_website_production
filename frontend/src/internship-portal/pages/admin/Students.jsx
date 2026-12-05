@@ -6,6 +6,7 @@ import {
   Notice,
   Status,
   Pagination,
+  Confirm,
   dateLabel,
 } from "../../components/Common";
 import { PROJECT_OPTIONS, BRANCH_OPTIONS, DURATION_OPTIONS } from "../../components/StudentFields";
@@ -16,7 +17,8 @@ export default function Students() {
     [data, setData] = useState(null),
     [error, setError] = useState(""),
     [successMsg, setSuccessMsg] = useState(""),
-    [actionBusy, setActionBusy] = useState({});
+    [actionBusy, setActionBusy] = useState({}),
+    [deleteTarget, setDeleteTarget] = useState(null);
   const location = useLocation();
   const prefix = location.pathname.startsWith("/internship") ? "/internship" : "";
 
@@ -97,6 +99,36 @@ export default function Students() {
       window.open(url, "_blank");
     } catch (e) {
       setError(await errorText(e));
+    }
+  }
+
+  async function handleDeleteCandidate(student) {
+    if (!student?.id) return;
+    setError("");
+    setSuccessMsg("");
+    setActionBusy((b) => ({ ...b, [student.id]: true }));
+    const moveToPrevPage = data?.results?.length === 1 && page > 1;
+    try {
+      await api.delete(`/admin/students/${student.id}/`);
+      setDeleteTarget(null);
+      setSuccessMsg(`Candidate "${student.full_name}" deleted.`);
+      if (moveToPrevPage) {
+        setPage((p) => Math.max(1, p - 1));
+      } else {
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                count: Math.max(0, (prev.count || 0) - 1),
+                results: prev.results.filter((cand) => cand.id !== student.id),
+              }
+            : prev
+        );
+      }
+    } catch (e) {
+      setError(await errorText(e));
+    } finally {
+      setActionBusy((b) => ({ ...b, [student.id]: false }));
     }
   }
 
@@ -438,12 +470,22 @@ export default function Students() {
                           <Status value={s.certificate?.status} />
                         </td>
                         <td>
-                          <Link
-                            className="btn btn-sm btn-outline-primary text-nowrap"
-                            to={`${prefix}/admin/students/${s.id}`}
-                          >
-                            View / Review
-                          </Link>
+                          <div className="d-flex gap-2 align-items-center">
+                            <Link
+                              className="btn btn-sm btn-outline-primary text-nowrap"
+                              to={`${prefix}/admin/students/${s.id}`}
+                            >
+                              View / Review
+                            </Link>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-danger text-nowrap"
+                              disabled={Boolean(actionBusy[s.id])}
+                              onClick={() => setDeleteTarget(s)}
+                            >
+                              Delete
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -460,6 +502,21 @@ export default function Students() {
           )
         )}
       </section>
+      {deleteTarget && (
+        <Confirm
+          title="Delete Candidate"
+          label="Delete"
+          danger
+          busy={Boolean(actionBusy[deleteTarget.id])}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={() => handleDeleteCandidate(deleteTarget)}
+        >
+          Are you sure you want to permanently delete{" "}
+          <strong>{deleteTarget.full_name}</strong> (
+          {deleteTarget.register_number || deleteTarget.email})? This removes
+          their profile, internship, and certificate records.
+        </Confirm>
+      )}
     </>
   );
 }
