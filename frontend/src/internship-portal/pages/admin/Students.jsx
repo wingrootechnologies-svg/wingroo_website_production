@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api, errorText, pdfBlob } from "../../services/api";
 import {
   Loading,
@@ -10,10 +10,30 @@ import {
   dateLabel,
 } from "../../components/Common";
 import { PROJECT_OPTIONS, BRANCH_OPTIONS, DURATION_OPTIONS } from "../../components/StudentFields";
+
+const FILTER_KEYS = [
+  "search",
+  "project_name",
+  "branch",
+  "status",
+  "duration",
+  "candidate_type",
+  "start_date",
+  "end_date",
+];
+
+function readFiltersFromParams(searchParams) {
+  const next = {};
+  for (const key of FILTER_KEYS) {
+    const val = searchParams.get(key);
+    if (val) next[key] = val;
+  }
+  return next;
+}
+
 export default function Students() {
-  const [filters, setFilters] = useState({}),
-    [query, setQuery] = useState({}),
-    [page, setPage] = useState(1),
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [filters, setFilters] = useState(() => readFiltersFromParams(searchParams)),
     [data, setData] = useState(null),
     [error, setError] = useState(""),
     [successMsg, setSuccessMsg] = useState(""),
@@ -21,6 +41,24 @@ export default function Students() {
     [deleteTarget, setDeleteTarget] = useState(null);
   const location = useLocation();
   const prefix = location.pathname.startsWith("/internship") ? "/internship" : "";
+  const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+  const paramsKey = searchParams.toString();
+
+  function applyQuery(nextFilters, nextPage = 1) {
+    const params = new URLSearchParams();
+    for (const key of FILTER_KEYS) {
+      const val = (nextFilters[key] || "").trim();
+      if (val) params.set(key, val);
+    }
+    if (nextPage > 1) params.set("page", String(nextPage));
+    setSearchParams(params);
+  }
+
+  function updateImmediateFilter(key, value) {
+    const next = { ...filters, [key]: value };
+    setFilters(next);
+    applyQuery(next, 1);
+  }
 
   async function handleApprove(studentId) {
     if (!studentId) return;
@@ -113,13 +151,17 @@ export default function Students() {
       setDeleteTarget(null);
       setSuccessMsg(`Candidate "${student.full_name}" deleted.`);
       if (moveToPrevPage) {
-        setPage((p) => Math.max(1, p - 1));
+        applyQuery(filters, Math.max(1, page - 1));
       } else {
         setData((prev) =>
           prev
             ? {
                 ...prev,
                 count: Math.max(0, (prev.count || 0) - 1),
+                total_candidates:
+                  typeof prev.total_candidates === "number"
+                    ? Math.max(0, prev.total_candidates - 1)
+                    : prev.total_candidates,
                 results: prev.results.filter((cand) => cand.id !== student.id),
               }
             : prev
@@ -134,10 +176,18 @@ export default function Students() {
 
   useEffect(() => {
     let live = true;
+    const currentFilters = readFiltersFromParams(searchParams);
+    setFilters(currentFilters);
+    try {
+      sessionStorage.setItem(
+        "wingroo_admin_students_search",
+        paramsKey ? `?${paramsKey}` : ""
+      );
+    } catch {}
     setData(null);
     setError("");
     api
-      .get("/admin/students/", { params: { ...query, page } })
+      .get("/admin/students/", { params: { ...currentFilters, page } })
       .then((r) => {
         if (live) setData(r.data);
       })
@@ -148,23 +198,39 @@ export default function Students() {
     return () => {
       live = false;
     };
-  }, [query, page]);
+  }, [paramsKey, page]);
   return (
     <>
-      <div className="eyebrow">MANAGEMENT</div>
-      <h1 className="mt-2">
-        {location.pathname.endsWith("internships") ? "Internships" : "Candidates"}
-      </h1>
-      <p className="text-secondary">
-        Review details and guide each internship through approval.
-      </p>
+      <div className="d-flex justify-content-between align-items-end flex-wrap gap-3 mb-3">
+        <div>
+          <div className="eyebrow">MANAGEMENT</div>
+          <h1 className="mt-2 mb-1">
+            {location.pathname.endsWith("internships") ? "Internships" : "Candidates"}
+          </h1>
+          <p className="text-secondary mb-0">
+            Review details and guide each internship through approval.
+          </p>
+        </div>
+        {data && (
+          <div className="d-flex align-items-center gap-2 flex-wrap">
+            <div className="bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-2 fw-semibold">
+              <i className="bi bi-people-fill me-2" aria-hidden="true"></i>
+              Total Candidates: {data.total_candidates ?? data.count}
+            </div>
+            {data.total_candidates != null && data.count !== data.total_candidates && (
+              <div className="bg-light text-dark border rounded-pill px-3 py-2 fw-semibold">
+                Filtered: {data.count}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
       <section className="card p-4">
         <form
           className="row g-3 mb-4"
           onSubmit={(e) => {
             e.preventDefault();
-            setPage(1);
-            setQuery({ ...filters });
+            applyQuery(filters, 1);
           }}
         >
           <div className="col-lg-3">
@@ -190,7 +256,7 @@ export default function Students() {
               className="form-select"
               value={filters.project_name || ""}
               onChange={(e) =>
-                setFilters({ ...filters, project_name: e.target.value })
+                updateImmediateFilter("project_name", e.target.value)
               }
             >
               <option value="">All projects</option>
@@ -210,7 +276,7 @@ export default function Students() {
               className="form-select"
               value={filters.branch || ""}
               onChange={(e) =>
-                setFilters({ ...filters, branch: e.target.value })
+                updateImmediateFilter("branch", e.target.value)
               }
             >
               <option value="">All branches</option>
@@ -230,7 +296,7 @@ export default function Students() {
               className="form-select"
               value={filters.status || ""}
               onChange={(e) =>
-                setFilters({ ...filters, status: e.target.value })
+                updateImmediateFilter("status", e.target.value)
               }
             >
               <option value="">All statuses</option>
@@ -253,7 +319,7 @@ export default function Students() {
               className="form-select"
               value={filters.duration || ""}
               onChange={(e) =>
-                setFilters({ ...filters, duration: e.target.value })
+                updateImmediateFilter("duration", e.target.value)
               }
             >
               <option value="">All Durations</option>
@@ -273,7 +339,7 @@ export default function Students() {
               className="form-select"
               value={filters.candidate_type || ""}
               onChange={(e) =>
-                setFilters({ ...filters, candidate_type: e.target.value })
+                updateImmediateFilter("candidate_type", e.target.value)
               }
             >
               <option value="">All Candidate Types</option>
@@ -282,19 +348,20 @@ export default function Students() {
               <option value="COLLEGE_COMPLETED">College Completed Candidate Intern</option>
             </select>
           </div>
-          {["start_date", "end_date"].map((key) => (
+          {[
+            ["start_date", "Start / From Date"],
+            ["end_date", "End / To Date"],
+          ].map(([key, label]) => (
             <div className="col-md-4" key={key}>
               <label className="form-label" htmlFor={key}>
-                {key.replace("_", " ")}
+                {label}
               </label>
               <input
                 id={key}
                 type="date"
                 className="form-control"
                 value={filters[key] || ""}
-                onChange={(e) =>
-                  setFilters({ ...filters, [key]: e.target.value })
-                }
+                onChange={(e) => updateImmediateFilter(key, e.target.value)}
               />
             </div>
           ))}
@@ -305,8 +372,7 @@ export default function Students() {
               className="btn btn-light"
               onClick={() => {
                 setFilters({});
-                setQuery({});
-                setPage(1);
+                setSearchParams({});
               }}
             >
               Clear
@@ -474,6 +540,7 @@ export default function Students() {
                             <Link
                               className="btn btn-sm btn-outline-primary text-nowrap"
                               to={`${prefix}/admin/students/${s.id}`}
+                              state={{ backSearch: location.search }}
                             >
                               View / Review
                             </Link>
@@ -497,7 +564,13 @@ export default function Students() {
                   </p>
                 )}
               </div>
-              <Pagination page={page} count={data.count} onChange={setPage} />
+              <Pagination
+                page={page}
+                count={data.count}
+                showingCount={data.results.length}
+                itemLabel="candidates"
+                onChange={(nextPage) => applyQuery(filters, nextPage)}
+              />
             </>
           )
         )}

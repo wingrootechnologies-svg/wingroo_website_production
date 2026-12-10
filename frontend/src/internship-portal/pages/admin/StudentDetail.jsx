@@ -126,10 +126,24 @@ export default function StudentDetail() {
 
   if (!data) return error ? <Notice message={error} /> : <Loading />;
 
+  let backSearch = location.state?.backSearch ?? "";
+  if (!backSearch) {
+    try {
+      backSearch = sessionStorage.getItem("wingroo_admin_students_search") || "";
+    } catch {
+      backSearch = "";
+    }
+  }
+  const backBranch = backSearch ? new URLSearchParams(backSearch).get("branch") : "";
+
   return (
     <>
-      <Link to={`${prefix}/admin/students`} className="back-link">
-        ← All candidates
+      <Link to={`${prefix}/admin/students${backSearch}`} className="back-link">
+        {backBranch
+          ? `← Back to ${backBranch} candidates`
+          : backSearch
+            ? "← Back to filtered candidates"
+            : "← All candidates"}
       </Link>
       <div className="d-flex justify-content-between align-items-center my-3 gap-3 flex-wrap">
         <div>

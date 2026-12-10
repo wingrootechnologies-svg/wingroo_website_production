@@ -568,6 +568,82 @@ class BackendQATestCase(unittest.TestCase):
         with self.app.app_context():
             self.assertIsNone(User.query.filter_by(id=candidate_id).first())
 
+    def test_20_admin_date_filter_and_counts(self):
+        """QA Test: Date-wise filter returns only matching date leads and includes total_candidates"""
+        emails = ["date_qa_dec07@wingrootech.com", "date_qa_dec08@wingrootech.com"]
+        with self.app.app_context():
+            for em in emails:
+                u = User.query.filter_by(email=em).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
+        created_ids = []
+        for em, sdate in [(emails[0], "2026-12-07"), (emails[1], "2026-12-08")]:
+            res = self.client.post("/api/auth/register/", json={
+                "full_name": f"Date QA {sdate}",
+                "email": em,
+                "password": "QAPassword123!",
+                "confirm_password": "QAPassword123!",
+                "candidate_code": "wingroo",
+                "mobile_number": "9876540001",
+                "candidate_type": "COLLEGE_INTERN",
+                "college_name": "PSG College",
+                "department": "CSE",
+                "course": "B.E",
+                "project_name": "Full Stack Web Development",
+                "duration": "1 Month Internship Program",
+                "branch": "Hopes",
+                "start_date": sdate,
+                "internship_mode": "Offline",
+                "gender": "FEMALE",
+            })
+            self.assertEqual(res.status_code, 201)
+            created_ids.append(res.get_json()["user"]["id"])
+
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+
+        # 1. Exact start_date returns ONLY matching date leads
+        r7 = self.client.get("/api/admin/students/?start_date=2026-12-07&branch=Hopes", headers=admin_headers)
+        self.assertEqual(r7.status_code, 200)
+        d7 = r7.get_json()
+        self.assertIn("total_candidates", d7)
+        self.assertGreaterEqual(d7["total_candidates"], 2)
+        d7_emails = [r["email"] for r in d7["results"]]
+        self.assertIn(emails[0], d7_emails)
+        self.assertNotIn(emails[1], d7_emails)
+
+        # 2. end_date alone returns ONLY matching date leads (not all leads)
+        r8 = self.client.get("/api/admin/students/?end_date=2026-12-08&branch=Hopes", headers=admin_headers)
+        self.assertEqual(r8.status_code, 200)
+        d8_emails = [r["email"] for r in r8.get_json()["results"]]
+        self.assertIn(emails[1], d8_emails)
+        self.assertNotIn(emails[0], d8_emails)
+
+        # 3. Date range returns both
+        r_range = self.client.get(
+            "/api/admin/students/?start_date=2026-12-07&end_date=2026-12-08&branch=Hopes",
+            headers=admin_headers,
+        )
+        self.assertEqual(r_range.status_code, 200)
+        range_emails = [r["email"] for r in r_range.get_json()["results"]]
+        self.assertIn(emails[0], range_emails)
+        self.assertIn(emails[1], range_emails)
+
+        # 4. Date with no leads returns 0 results
+        r_empty = self.client.get("/api/admin/students/?start_date=2022-01-01", headers=admin_headers)
+        self.assertEqual(r_empty.status_code, 200)
+        self.assertEqual(r_empty.get_json()["count"], 0)
+        self.assertEqual(r_empty.get_json()["results"], [])
+
+        # Cleanup
+        with self.app.app_context():
+            for cid in created_ids:
+                u = User.query.filter_by(id=cid).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(BackendQATestCase)

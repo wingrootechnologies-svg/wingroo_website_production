@@ -92,6 +92,27 @@ def students():
             )
         )
 
+    def _parse_iso_date(raw):
+        if not raw:
+            return None
+        try:
+            return date.fromisoformat(str(raw).strip().split("T")[0])
+        except ValueError:
+            return None
+
+    start_d = _parse_iso_date(request.args.get("start_date", ""))
+    end_d = _parse_iso_date(request.args.get("end_date", ""))
+    if start_d and end_d:
+        low, high = (start_d, end_d) if start_d <= end_d else (end_d, start_d)
+        query = query.filter(Internship.start_date >= low, Internship.start_date <= high)
+    elif start_d:
+        query = query.filter(Internship.start_date == start_d)
+    elif end_d:
+        query = query.filter(
+            db.or_(Internship.end_date == end_d, Internship.start_date == end_d)
+        )
+
+    total_candidates = User.query.filter_by(role="STUDENT").count()
     total_count = query.count()
 
     try:
@@ -105,6 +126,7 @@ def students():
 
     return jsonify({
         "count": total_count,
+        "total_candidates": total_candidates,
         "page": page,
         "results": results,
     })
