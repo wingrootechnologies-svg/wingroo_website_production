@@ -3,6 +3,13 @@ import { api, clearSession, saveTokens } from "../services/api";
 const AuthContext = createContext(null);
 const getStoredCandidate = () => {
   try {
+    const counsellerRaw =
+      sessionStorage.getItem("wingroo_counseller_user") ||
+      localStorage.getItem("wingroo_counseller_user");
+    if (counsellerRaw) {
+      const parsed = JSON.parse(counsellerRaw);
+      return { ...parsed, role: "COUNSELLER" };
+    }
     const adminRaw =
       sessionStorage.getItem("wingroo_admin_user") ||
       localStorage.getItem("wingroo_admin_user");
@@ -41,8 +48,10 @@ export function AuthProvider({ children }) {
     window.addEventListener("wingroo_auth_state_changed", syncCurrent);
     window.addEventListener("wingroo_student_logged_in", syncCurrent);
     window.addEventListener("wingroo_admin_logged_in", syncCurrent);
+    window.addEventListener("wingroo_counseller_logged_in", syncCurrent);
     window.addEventListener("wingroo_student_logged_out", ended);
     window.addEventListener("wingroo_admin_logged_out", ended);
+    window.addEventListener("wingroo_counseller_logged_out", ended);
 
     const savedTokens = sessionStorage.getItem("tokens") || localStorage.getItem("tokens");
     const mainSiteCandidate = getStoredCandidate();
@@ -53,10 +62,13 @@ export function AuthProvider({ children }) {
         .then((r) => {
           if (live && r.data) {
             setUser((prev) => ({ ...prev, ...r.data }));
-            if (r.data.role !== "ADMIN") {
+            if (r.data.role === "STUDENT") {
               const updated = { ...(mainSiteCandidate || {}), ...r.data };
               sessionStorage.setItem("wingroo_student_user", JSON.stringify(updated));
               localStorage.setItem("wingroo_student_user", JSON.stringify(updated));
+            } else if (r.data.role === "COUNSELLER") {
+              const updated = { ...(mainSiteCandidate || {}), ...r.data };
+              sessionStorage.setItem("wingroo_counseller_user", JSON.stringify(updated));
             }
           }
         })
@@ -81,8 +93,10 @@ export function AuthProvider({ children }) {
       window.removeEventListener("wingroo_auth_state_changed", syncCurrent);
       window.removeEventListener("wingroo_student_logged_in", syncCurrent);
       window.removeEventListener("wingroo_admin_logged_in", syncCurrent);
+      window.removeEventListener("wingroo_counseller_logged_in", syncCurrent);
       window.removeEventListener("wingroo_student_logged_out", ended);
       window.removeEventListener("wingroo_admin_logged_out", ended);
+      window.removeEventListener("wingroo_counseller_logged_out", ended);
     };
   }, []);
 
@@ -107,6 +121,10 @@ export function AuthProvider({ children }) {
       localStorage.removeItem("wingroo_admin_user");
       sessionStorage.removeItem("wingroo_admin_auth");
       localStorage.removeItem("wingroo_admin_auth");
+      sessionStorage.removeItem("wingroo_counseller_user");
+      localStorage.removeItem("wingroo_counseller_user");
+      sessionStorage.removeItem("wingroo_counseller_auth");
+      localStorage.removeItem("wingroo_counseller_auth");
       sessionStorage.removeItem("tokens");
       localStorage.removeItem("tokens");
       setUser(null);

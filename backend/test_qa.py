@@ -240,9 +240,24 @@ class BackendQATestCase(unittest.TestCase):
         appt_before = self.client.get("/api/student/appointment-letter/", headers=headers)
         self.assertEqual(appt_before.status_code, 403)
 
-        # Admin approve
+        # Admin approve locked until Counseller sends to Admin
         user_id = prof_data["id"]
         admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        locked_res = self.client.post(f"/api/admin/students/{user_id}/approve/", headers=admin_headers)
+        self.assertEqual(locked_res.status_code, 403)
+
+        # Counseller login & send to Admin unlocks candidate
+        c_login = self.client.post("/api/auth/login/", json={"email": "counseller@iie", "password": "123"})
+        self.assertEqual(c_login.status_code, 200)
+        c_headers = {"Authorization": f"Bearer {c_login.get_json()['access']}"}
+        send_res = self.client.post(
+            f"/api/counseller/students/{user_id}/send-to-admin/",
+            json={"payment_method": "UPI", "payment_amount": "5000"},
+            headers=c_headers,
+        )
+        self.assertEqual(send_res.status_code, 200)
+
+        # Admin approve succeeds once unlocked
         appr_res = self.client.post(f"/api/admin/students/{user_id}/approve/", headers=admin_headers)
         self.assertEqual(appr_res.status_code, 200)
 
@@ -642,6 +657,102 @@ class BackendQATestCase(unittest.TestCase):
                 u = User.query.filter_by(id=cid).first()
                 if u:
                     db.session.delete(u)
+            db.session.commit()
+
+    def test_21_counseller_workflow_and_admin_lock(self):
+        """QA Test: Counseller login (counseller@iie / 123), payment save, send-to-admin & Admin approval lock"""
+        test_email = "counseller_flow_qa@wingrootech.com"
+        with self.app.app_context():
+            u = User.query.filter_by(email=test_email).first()
+            if u:
+                db.session.delete(u)
+                db.session.commit()
+
+        # 1. Register candidate
+        reg = self.client.post("/api/auth/register/", json={
+            "full_name": "Counseller Flow QA",
+            "email": test_email,
+            "password": "QAPassword123!",
+            "confirm_password": "QAPassword123!",
+            "candidate_code": "wingroo",
+            "mobile_number": "9876543211",
+            "candidate_type": "COLLEGE_INTERN",
+            "college_name": "PSG College",
+            "department": "CSE",
+            "course": "B.E",
+            "project_name": "Full Stack Web Development",
+            "duration": "1 Month Internship Program",
+            "branch": "Hopes",
+            "internship_mode": "Offline",
+            "gender": "FEMALE",
+        })
+        self.assertEqual(reg.status_code, 201)
+        cid = reg.get_json()["user"]["id"]
+
+        # 2. Counseller login with default credentials counseller@iie / 123
+        c_login = self.client.post("/api/auth/login/", json={"email": "counseller@iie", "password": "123"})
+        self.assertEqual(c_login.status_code, 200)
+        c_data = c_login.get_json()
+        self.assertEqual(c_data["user"]["role"], "COUNSELLER")
+        c_headers = {"Authorization": f"Bearer {c_data['access']}"}
+
+        # 3. Counseller cannot hit Admin approve endpoint directly
+        self.assertEqual(
+            self.client.post(f"/api/admin/students/{cid}/approve/", headers=c_headers).status_code,
+            403,
+        )
+
+        # 4. Admin cannot approve before Counseller sends to Admin (lock enforced)
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        self.assertEqual(
+            self.client.post(f"/api/admin/students/{cid}/approve/", headers=admin_headers).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.patch(f"/api/admin/students/{cid}/status/", json={"status": "APPROVED"}, headers=admin_headers).status_code,
+            403,
+        )
+
+        # 5. Counseller cannot send without payment method and valid amount
+        bad_send = self.client.post(f"/api/counseller/students/{cid}/send-to-admin/", json={}, headers=c_headers)
+        self.assertEqual(bad_send.status_code, 400)
+
+        # 6. Counseller saves Cash + 3500 (Enter save)
+        save_res = self.client.patch(
+            f"/api/counseller/students/{cid}/payment/",
+            json={"payment_method": "Cash", "payment_amount": "3500"},
+            headers=c_headers,
+        )
+        self.assertEqual(save_res.status_code, 200)
+        self.assertEqual(save_res.get_json()["student"]["payment_method"], "Cash")
+        self.assertEqual(save_res.get_json()["student"]["payment_amount"], "3500")
+        self.assertFalse(save_res.get_json()["student"]["sent_to_admin"])
+
+        # 7. Counseller dashboard & candidates endpoints respond cleanly
+        dash = self.client.get("/api/counseller/dashboard/", headers=c_headers)
+        self.assertEqual(dash.status_code, 200)
+        self.assertIn("counts", dash.get_json())
+        clist = self.client.get("/api/counseller/students/?branch=Hopes", headers=c_headers)
+        self.assertEqual(clist.status_code, 200)
+
+        # 8. Counseller clicks Send to Admin -> unlocks Admin approval
+        send_res = self.client.post(
+            f"/api/counseller/students/{cid}/send-to-admin/",
+            json={},
+            headers=c_headers,
+        )
+        self.assertEqual(send_res.status_code, 200)
+        self.assertTrue(send_res.get_json()["student"]["sent_to_admin"])
+
+        # 9. Admin Approve succeeds now
+        appr = self.client.post(f"/api/admin/students/{cid}/approve/", headers=admin_headers)
+        self.assertEqual(appr.status_code, 200)
+
+        # Cleanup
+        with self.app.app_context():
+            u = User.query.filter_by(id=cid).first()
+            if u:
+                db.session.delete(u)
             db.session.commit()
 
 

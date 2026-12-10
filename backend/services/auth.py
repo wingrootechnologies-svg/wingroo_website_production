@@ -152,6 +152,16 @@ def student_required(f):
     return decorated
 
 
+def counseller_required(f):
+    @wraps(f)
+    @jwt_required
+    def decorated(*args, **kwargs):
+        if g.current_user.role not in ("COUNSELLER", "ADMIN"):
+            return jsonify({"detail": "Counseller access required."}), 403
+        return f(*args, **kwargs)
+    return decorated
+
+
 def certificate_data(cert):
     if not cert:
         return None
@@ -326,6 +336,10 @@ def student_data(user, request_host_url="http://127.0.0.1:5000"):
         "start_date": i.start_date.isoformat() if (i and i.start_date) else None,
         "end_date": i.end_date.isoformat() if (i and i.end_date) else None,
         "status": getattr(i, "status", "REGISTERED") if i else "REGISTERED",
+        "payment_method": getattr(i, "payment_method", None) if i else None,
+        "payment_amount": getattr(i, "payment_amount", None) if i else None,
+        "sent_to_admin": bool(getattr(i, "sent_to_admin", False)) if i else False,
+        "sent_to_admin_at": i.sent_to_admin_at.isoformat() if (i and getattr(i, "sent_to_admin_at", None)) else None,
         "completed_at": i.completed_at.isoformat() if (i and i.completed_at) else None,
         "duration_days": duration,
         "certificate": certificate_data(i.certificate) if (i and i.certificate) else None,

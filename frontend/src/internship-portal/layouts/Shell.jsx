@@ -21,7 +21,10 @@ export default function Shell() {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
-  const admin = user?.role === "ADMIN";
+  const roleUpper = (user?.role || "").toUpperCase();
+  const admin = roleUpper === "ADMIN";
+  const counseller = roleUpper === "COUNSELLER";
+  const staff = admin || counseller;
   const prefix = location.pathname.startsWith("/internship") ? "/internship" : "";
 
   // Auto-close mobile menu on route change
@@ -44,10 +47,17 @@ export default function Shell() {
     [`${prefix}/verify`, "qr-code-scan", "Verify certificate"],
   ];
 
+  const counsellerLinks = [
+    [`${prefix}/counseller/dashboard`, "grid", "Dashboard"],
+    [`${prefix}/counseller/candidates`, "people", "Candidates"],
+  ];
+
+  const staffLinks = counseller ? counsellerLinks : adminLinks;
+
   const userInitial = (user?.full_name || user?.email || 'U')[0]?.toUpperCase();
 
   return (
-    <div className={`app-shell ${admin ? "admin-shell" : ""}`}>
+    <div className={`app-shell ${staff ? "admin-shell" : ""}`}>
       {/* Mobile Drawer Backdrop */}
       {open && (
         <div
@@ -91,18 +101,23 @@ export default function Shell() {
             <div className="d-flex align-items-center gap-3">
               <NavLink to={prefix || "/internship"} end className="shell-nav-link">Home</NavLink>
               <div className="shell-user-pill">
-                <div className={`shell-user-avatar ${admin ? 'avatar-admin' : 'avatar-student'}`}>
+                <div className={`shell-user-avatar ${staff ? 'avatar-admin' : 'avatar-student'}`}>
                   {userInitial}
                 </div>
                 <div className="shell-user-info">
                   <span className="shell-user-name">{user.full_name?.split(' ')[0] || user.full_name}</span>
-                  <span className="shell-user-role">{admin ? 'Admin' : 'Candidate'}</span>
+                  <span className="shell-user-role">{admin ? 'Admin' : counseller ? 'Counseller' : 'Candidate'}</span>
                 </div>
               </div>
-              <NavLink to={admin ? `${prefix}/admin/dashboard` : `${prefix}/student/dashboard`} className="shell-nav-link">
+              <NavLink
+                to={admin ? `${prefix}/admin/dashboard` : counseller ? `${prefix}/counseller/dashboard` : `${prefix}/student/dashboard`}
+                className="shell-nav-link"
+              >
                 Dashboard
               </NavLink>
-              <NavLink to={`${prefix}/verify`} className="shell-nav-link">Verify certificate</NavLink>
+              {!counseller && (
+                <NavLink to={`${prefix}/verify`} className="shell-nav-link">Verify certificate</NavLink>
+              )}
               <button
                 className="btn btn-outline-danger btn-sm rounded-pill px-3"
                 onClick={leave}
@@ -160,10 +175,10 @@ export default function Shell() {
                 <i className="bi bi-house me-2"></i> Home
               </NavLink>
 
-              {admin ? (
+              {staff ? (
                 <>
                   <div className="eyebrow my-2 px-1">WORKSPACE</div>
-                  {adminLinks.map(([to, icon, label]) => (
+                  {staffLinks.map(([to, icon, label]) => (
                     <NavLink
                       key={to}
                       to={to}
@@ -208,11 +223,11 @@ export default function Shell() {
         </div>
       </nav>
 
-      {/* Desktop Admin Sidebar (Visible only on desktop screens) */}
-      {admin && (
+      {/* Desktop Admin / Counseller Sidebar (Visible only on desktop screens) */}
+      {staff && (
         <aside className="sidebar desktop-only">
           <div className="eyebrow mb-4">WORKSPACE</div>
-          {adminLinks.map(([to, icon, label]) => (
+          {staffLinks.map(([to, icon, label]) => (
             <NavLink key={to} to={to}>
               <i aria-hidden="true" className={`bi bi-${icon}`} />
               {label}
@@ -230,7 +245,7 @@ export default function Shell() {
       )}
 
       {/* Main Content Area */}
-      <main className={admin ? "admin-main" : "container page-main"}>
+      <main className={staff ? "admin-main" : "container page-main"}>
         <Outlet />
       </main>
 
