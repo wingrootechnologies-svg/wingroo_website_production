@@ -111,11 +111,14 @@ export function Field({
     </div>
   );
 }
-export function Pagination({ page, count, onChange }) {
+export function Pagination({ page, count, onChange, showingCount, itemLabel = "records" }) {
+  const totalPages = Math.max(1, Math.ceil((count || 0) / 20));
   return (
     <div className="d-flex justify-content-between align-items-center mt-3">
       <small className="text-secondary">
-        {count} records · Page {page}
+        {typeof showingCount === "number"
+          ? `${showingCount} ${itemLabel} on this page · Page ${page} of ${totalPages}`
+          : `${count} ${itemLabel} · Page ${page}`}
       </small>
       <div className="btn-group">
         <button

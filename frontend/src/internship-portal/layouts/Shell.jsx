@@ -40,7 +40,6 @@ export default function Shell() {
   const adminLinks = [
     [`${prefix}/admin/dashboard`, "grid", "Dashboard"],
     [`${prefix}/admin/students`, "people", "Candidates"],
-    [`${prefix}/admin/internships`, "briefcase", "Internships"],
     [`${prefix}/admin/certificates`, "patch-check", "Certificates"],
     [`${prefix}/verify`, "qr-code-scan", "Verify certificate"],
   ];
