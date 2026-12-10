@@ -222,12 +222,37 @@ export default function StudentDetail() {
 
       {/* Action Buttons */}
       <section className="card p-4 mb-4">
+        {(!data.status || data.status === "REGISTERED" || data.status === "PENDING_APPROVAL" || data.status === "PENDING" || data.status === "REJECTED") && (
+          data.sent_to_admin ? (
+            <div className="alert alert-success py-2 px-3 small mb-3 d-flex align-items-center gap-2">
+              <i className="bi bi-unlock-fill"></i>
+              <span>
+                Unlocked by Counseller
+                {(data.payment_method || data.payment_amount) && (
+                  <> — Payment: <strong>{data.payment_method || "Recorded"}</strong>{data.payment_amount ? ` · ₹${data.payment_amount}` : ""}</>
+                )}
+              </span>
+            </div>
+          ) : (
+            <div className="alert alert-warning py-2 px-3 small mb-3 d-flex align-items-center gap-2">
+              <i className="bi bi-lock-fill"></i>
+              <span>
+                <strong>Approval Locked:</strong> Counseller must enter Payment Method &amp; Amount and click <strong>Send to Admin</strong> before Admin can approve this candidate.
+              </span>
+            </div>
+          )
+        )}
         <div className="d-flex flex-wrap gap-2">
           {(!data.status || data.status === "REGISTERED" || data.status === "PENDING_APPROVAL" || data.status === "PENDING") && (
             <>
               <button
-                className="btn btn-success d-flex align-items-center gap-2 shadow-sm"
-                disabled={busy}
+                className={`btn ${data.sent_to_admin ? "btn-success shadow-sm" : "btn-secondary"} d-flex align-items-center gap-2`}
+                disabled={busy || !data.sent_to_admin}
+                title={
+                  data.sent_to_admin
+                    ? "Approve candidate and send official appointment letter"
+                    : "Locked until Counseller sends candidate to Admin"
+                }
                 onClick={() =>
                   perform(
                     () => api.post(`/admin/students/${data.id}/approve/`),
@@ -235,7 +260,8 @@ export default function StudentDetail() {
                   )
                 }
               >
-                <i className="bi bi-check-circle-fill"></i> Approve & Send Appointment Letter
+                <i className={`bi ${data.sent_to_admin ? "bi-check-circle-fill" : "bi-lock-fill"}`}></i>
+                {data.sent_to_admin ? "Approve & Send Appointment Letter" : "Approve Locked (Awaiting Counseller)"}
               </button>
               <button
                 className="btn btn-outline-danger d-flex align-items-center gap-2"
@@ -294,8 +320,13 @@ export default function StudentDetail() {
 
           {data.status === "REJECTED" && (
             <button
-              className="btn btn-outline-success d-flex align-items-center gap-2"
-              disabled={busy}
+              className={`btn ${data.sent_to_admin ? "btn-outline-success" : "btn-outline-secondary"} d-flex align-items-center gap-2`}
+              disabled={busy || !data.sent_to_admin}
+              title={
+                data.sent_to_admin
+                  ? "Approve candidate now"
+                  : "Locked until Counseller sends candidate to Admin"
+              }
               onClick={() =>
                 perform(
                   () => api.post(`/admin/students/${data.id}/approve/`),
@@ -303,7 +334,8 @@ export default function StudentDetail() {
                 )
               }
             >
-              <i className="bi bi-check-circle-fill"></i> Approve Candidate Now
+              <i className={`bi ${data.sent_to_admin ? "bi-check-circle-fill" : "bi-lock-fill"}`}></i>
+              {data.sent_to_admin ? "Approve Candidate Now" : "Approve Locked (Awaiting Counseller)"}
             </button>
           )}
 

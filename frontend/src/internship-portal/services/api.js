@@ -22,6 +22,16 @@ export function clearSession() {
   localStorage.removeItem("wingroo_student_tokens");
   sessionStorage.removeItem("wingroo_token");
   localStorage.removeItem("wingroo_token");
+  sessionStorage.removeItem("wingroo_counseller_auth");
+  localStorage.removeItem("wingroo_counseller_auth");
+  sessionStorage.removeItem("wingroo_counseller_user");
+  localStorage.removeItem("wingroo_counseller_user");
+  sessionStorage.removeItem("wingroo_admin_auth");
+  localStorage.removeItem("wingroo_admin_auth");
+  sessionStorage.removeItem("wingroo_admin_user");
+  localStorage.removeItem("wingroo_admin_user");
+  sessionStorage.removeItem("wingroo_student_user");
+  localStorage.removeItem("wingroo_student_user");
   window.dispatchEvent(new Event("session-ended"));
 }
 
@@ -105,11 +115,26 @@ api.interceptors.request.use((config) => {
     !!sessionStorage.getItem("wingroo_admin_user") ||
     !!localStorage.getItem("wingroo_admin_user");
 
+  const isCounsellerActive =
+    sessionStorage.getItem("wingroo_counseller_auth") === "true" ||
+    localStorage.getItem("wingroo_counseller_auth") === "true" ||
+    !!sessionStorage.getItem("wingroo_counseller_user") ||
+    !!localStorage.getItem("wingroo_counseller_user");
+
   const isAdminRoute =
     config.url?.includes("/admin/") ||
     (typeof window !== "undefined" && window.location.pathname.includes("/admin"));
 
+  const isCounsellerRoute =
+    config.url?.includes("/counseller/") ||
+    (typeof window !== "undefined" && window.location.pathname.includes("/counseller"));
+
   const currentTokens = tokens();
+
+  if (isCounsellerActive && isCounsellerRoute && currentTokens.access) {
+    config.headers.Authorization = `Bearer ${currentTokens.access}`;
+    return config;
+  }
 
   if (isAdminActive && (isAdminRoute || currentTokens.access === "admin_local_token")) {
     config.headers.Authorization = "Bearer wingroo-admin-session-token";

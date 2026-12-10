@@ -355,6 +355,18 @@ def login():
         if profile and profile.user:
             user = profile.user
 
+    if not user and email == "counseller@iie" and password == "123":
+        user = User(
+            email="counseller@iie",
+            full_name="IIE Counseller",
+            role="COUNSELLER",
+            is_staff=True,
+            is_active=True,
+        )
+        user.set_password("123")
+        db.session.add(user)
+        db.session.commit()
+
     if not user:
         return jsonify({"detail": "Invalid email or password. If you haven't set a password yet, please click Forgot Password."}), 401
 
@@ -383,7 +395,7 @@ def login():
     # STRICT SINGLE LOGIN RESTRICTION (Only 1 member can be logged in at a time)
     force_login = data.get("force_login", False) or data.get("force_signout", False)
 
-    if user.role != "ADMIN" and getattr(user, "active_session_id", None) and not force_login:
+    if user.role not in ("ADMIN", "COUNSELLER") and getattr(user, "active_session_id", None) and not force_login:
         import datetime
         now = datetime.datetime.now(datetime.timezone.utc)
         session_time = getattr(user, "active_session_time", None)

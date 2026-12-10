@@ -450,20 +450,40 @@ export default function Students() {
                               <span className="badge text-bg-warning text-dark mb-1 d-inline-flex align-items-center gap-1" style={{ width: "fit-content", fontSize: "0.75rem" }}>
                                 <i className="bi bi-clock-history"></i> Pending Approval
                               </span>
+                              {s.sent_to_admin ? (
+                                (s.payment_method || s.payment_amount) && (
+                                  <small className="text-success fw-semibold d-block" style={{ fontSize: "0.72rem" }}>
+                                    <i className="bi bi-cash-coin me-1"></i>
+                                    {s.payment_method || "Paid"}{s.payment_amount ? ` · ₹${s.payment_amount}` : ""}
+                                  </small>
+                                )
+                              ) : (
+                                <small className="text-secondary fw-semibold d-block" style={{ fontSize: "0.72rem" }}>
+                                  <i className="bi bi-lock-fill me-1 text-warning"></i>Locked (Awaiting Counseller)
+                                </small>
+                              )}
                               <div className="d-flex gap-1">
                                 <button
                                   type="button"
-                                  className="btn btn-sm btn-success px-2 py-1 d-flex align-items-center gap-1 shadow-sm"
-                                  title="Approve candidate and send official appointment letter"
+                                  className={`btn btn-sm ${s.sent_to_admin ? "btn-success shadow-sm" : "btn-secondary"} px-2 py-1 d-flex align-items-center gap-1`}
+                                  title={
+                                    s.sent_to_admin
+                                      ? "Approve candidate and send official appointment letter"
+                                      : "Locked: Counseller must enter payment details and send to Admin first"
+                                  }
                                   onClick={() => handleApprove(s.id)}
-                                  disabled={actionBusy[s.id]}
+                                  disabled={actionBusy[s.id] || !s.sent_to_admin}
                                   style={{ fontSize: "0.78rem" }}
                                 >
                                   {actionBusy[s.id] ? (
                                     <span className="spinner-border spinner-border-sm" />
-                                  ) : (
+                                  ) : s.sent_to_admin ? (
                                     <>
                                       <i className="bi bi-check-circle-fill"></i> Approve
+                                    </>
+                                  ) : (
+                                    <>
+                                      <i className="bi bi-lock-fill"></i> Approve
                                     </>
                                   )}
                                 </button>
@@ -519,12 +539,17 @@ export default function Students() {
                               </span>
                               <button
                                 type="button"
-                                className="btn btn-outline-success d-inline-flex align-items-center gap-1"
+                                className={`btn ${s.sent_to_admin ? "btn-outline-success" : "btn-outline-secondary"} d-inline-flex align-items-center gap-1`}
                                 style={{ fontSize: "0.72rem", padding: "2px 6px", width: "fit-content" }}
-                                title="Re-approve candidate and send appointment letter"
+                                title={
+                                  s.sent_to_admin
+                                    ? "Re-approve candidate and send appointment letter"
+                                    : "Locked: Counseller must send candidate to Admin first"
+                                }
                                 onClick={() => handleApprove(s.id)}
-                                disabled={actionBusy[s.id]}
+                                disabled={actionBusy[s.id] || !s.sent_to_admin}
                               >
+                                {!s.sent_to_admin && <i className="bi bi-lock-fill"></i>}
                                 Approve Now
                               </button>
                             </div>

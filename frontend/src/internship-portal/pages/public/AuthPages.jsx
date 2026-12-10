@@ -10,9 +10,16 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
   const isUrlAdmin = location.pathname.includes('admin-login');
+  const isUrlCounseller = location.pathname.includes('counseller-login');
   const urlTab = searchParams.get('tab');
 
-  const [roleMode, setRoleMode] = useState(isUrlAdmin || initialRole === 'admin' ? 'admin' : 'student');
+  const [roleMode, setRoleMode] = useState(
+    isUrlAdmin || initialRole === 'admin'
+      ? 'admin'
+      : isUrlCounseller || initialRole === 'counseller'
+      ? 'counseller'
+      : 'student'
+  );
   const [candidateTab, setCandidateTab] = useState(
     urlTab === 'register' || location.pathname.includes('register') || initialCandidateTab === 'register'
       ? 'register'
@@ -85,6 +92,12 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
         (email.toLowerCase() === 'admin@wingroo.com' || email.toLowerCase() === 'admin') &&
         ['admin', 'admin123', 'admin@12345', 'admin@123', 'wingroo', 'wingroo2026'].includes(password.trim().toLowerCase())
       ) {
+        sessionStorage.removeItem('wingroo_counseller_auth');
+        localStorage.removeItem('wingroo_counseller_auth');
+        sessionStorage.removeItem('wingroo_counseller_user');
+        localStorage.removeItem('wingroo_counseller_user');
+        sessionStorage.removeItem('wingroo_student_user');
+        localStorage.removeItem('wingroo_student_user');
         try {
           const u = await login({ email: 'admin@wingroo.com', password: password.trim() });
           sessionStorage.setItem('wingroo_admin_auth', 'true');
@@ -107,12 +120,38 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
 
       const u = await login({ email, password, force_login: forceLogin });
       if (u.role === "ADMIN") {
+        sessionStorage.removeItem('wingroo_counseller_auth');
+        localStorage.removeItem('wingroo_counseller_auth');
+        sessionStorage.removeItem('wingroo_counseller_user');
+        localStorage.removeItem('wingroo_counseller_user');
+        sessionStorage.removeItem('wingroo_student_user');
+        localStorage.removeItem('wingroo_student_user');
         sessionStorage.setItem('wingroo_admin_auth', 'true');
         sessionStorage.setItem('wingroo_admin_user', JSON.stringify(u));
         window.dispatchEvent(new CustomEvent('wingroo_admin_logged_in', { detail: u }));
         window.dispatchEvent(new Event('wingroo_auth_state_changed'));
         navigate(`${prefix}/admin/dashboard`);
+      } else if (u.role === "COUNSELLER") {
+        sessionStorage.removeItem('wingroo_admin_auth');
+        localStorage.removeItem('wingroo_admin_auth');
+        sessionStorage.removeItem('wingroo_admin_user');
+        localStorage.removeItem('wingroo_admin_user');
+        sessionStorage.removeItem('wingroo_student_user');
+        localStorage.removeItem('wingroo_student_user');
+        sessionStorage.setItem('wingroo_counseller_auth', 'true');
+        sessionStorage.setItem('wingroo_counseller_user', JSON.stringify(u));
+        window.dispatchEvent(new CustomEvent('wingroo_counseller_logged_in', { detail: u }));
+        window.dispatchEvent(new Event('wingroo_auth_state_changed'));
+        navigate(`${prefix}/counseller/dashboard`);
       } else {
+        sessionStorage.removeItem('wingroo_admin_auth');
+        localStorage.removeItem('wingroo_admin_auth');
+        sessionStorage.removeItem('wingroo_admin_user');
+        localStorage.removeItem('wingroo_admin_user');
+        sessionStorage.removeItem('wingroo_counseller_auth');
+        localStorage.removeItem('wingroo_counseller_auth');
+        sessionStorage.removeItem('wingroo_counseller_user');
+        localStorage.removeItem('wingroo_counseller_user');
         sessionStorage.setItem('wingroo_student_user', JSON.stringify(u));
         localStorage.setItem('wingroo_student_user', JSON.stringify(u));
         window.dispatchEvent(new CustomEvent('wingroo_student_logged_in', { detail: u }));
@@ -266,21 +305,28 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
         )}
       </div>
 
-      {/* Primary Role Switcher: Candidate Portal vs Administrator */}
+      {/* Primary Role Switcher: Candidate Portal vs Counseller vs Administrator */}
       <div className="d-flex mb-4 p-1 bg-light rounded-pill border" style={{ gap: '4px' }}>
         <button
           type="button"
           className={`btn btn-sm rounded-pill flex-fill fw-semibold ${roleMode === 'student' ? 'btn-primary shadow-sm text-white' : 'btn-light border-0 text-secondary'}`}
           onClick={() => handleRoleChange('student')}
         >
-          <i className="bi bi-person me-1"></i> Candidate Portal
+          <i className="bi bi-person me-1"></i> Candidate
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm rounded-pill flex-fill fw-semibold ${roleMode === 'counseller' ? 'btn-primary shadow-sm text-white' : 'btn-light border-0 text-secondary'}`}
+          onClick={() => handleRoleChange('counseller')}
+        >
+          <i className="bi bi-person-badge me-1"></i> Counseller
         </button>
         <button
           type="button"
           className={`btn btn-sm rounded-pill flex-fill fw-semibold ${roleMode === 'admin' ? 'btn-primary shadow-sm text-white' : 'btn-light border-0 text-secondary'}`}
           onClick={() => handleRoleChange('admin')}
         >
-          <i className="bi bi-shield-lock me-1"></i> Admin Sign In
+          <i className="bi bi-shield-lock me-1"></i> Admin
         </button>
       </div>
 
@@ -588,6 +634,62 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
               className="btn btn-link text-decoration-none small text-muted p-0"
             >
               &larr; Back to Admin Sign In
+            </button>
+          </div>
+        </div>
+      ) : roleMode === 'counseller' ? (
+        /* Counseller Direct Sign In */
+        <div>
+          <div className="text-center mb-3">
+            <h1 className="h4 fw-bold mb-1">Counseller Sign In</h1>
+            <p className="text-secondary small mb-0">
+              Sign in with your counseller credentials to record candidate payments and forward candidates to Admin.
+            </p>
+          </div>
+
+          <Notice message={error} />
+          <form onSubmit={(e) => submit(e, false)}>
+            <div className="row g-3 single-fields">
+              <Field
+                name="email"
+                label="Counseller Username"
+                type="text"
+                autoComplete="username"
+                value={values.email}
+                placeholder="e.g. counseller@iie"
+                onChange={(e) => setValues({ ...values, email: e.target.value })}
+                required
+              />
+              <div>
+                <div className="d-flex justify-content-between align-items-center mb-1">
+                  <label className="form-label mb-0 fw-semibold small">
+                    Password
+                  </label>
+                </div>
+                <input
+                  name="password"
+                  type="password"
+                  className="form-control rounded-3"
+                  autoComplete="current-password"
+                  placeholder="Enter counseller password"
+                  value={values.password || ""}
+                  onChange={(e) => setValues({ ...values, password: e.target.value })}
+                  required
+                />
+              </div>
+            </div>
+            <button className="btn btn-primary w-100 mt-4 rounded-pill py-2 fw-semibold shadow-sm" disabled={busy}>
+              {busy ? "Signing in…" : "Unlock Counseller Portal"}
+            </button>
+          </form>
+
+          <div className="text-center mt-4 pt-3 border-top">
+            <button
+              type="button"
+              onClick={() => handleRoleChange('student')}
+              className="btn btn-link text-decoration-none text-primary small p-0 fw-semibold"
+            >
+              &larr; Switch to Candidate Sign In
             </button>
           </div>
         </div>

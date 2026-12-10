@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 from flask import Blueprint, request, jsonify, make_response, current_app
 from models import db, User, StudentProfile, Internship, Certificate
-from services.auth import admin_required, student_data, certificate_data, ensure_student_records
+from services.auth import admin_required, counseller_required, student_data, certificate_data, ensure_student_records
 from services.pdf import snapshot_data, render_certificate_pdf
 from services.certificate import generate_certificate
 from services.storage import save_base64_file
@@ -35,13 +35,7 @@ def dashboard():
     })
 
 
-@cert_admin_bp.route("/api/admin/students/", methods=["GET"])
-@cert_admin_bp.route("/api/admin/students", methods=["GET"])
-@cert_admin_bp.route("/api/admin/internships/", methods=["GET"])
-@cert_admin_bp.route("/api/admin/internships", methods=["GET"])
-@admin_required
-def students():
-    host_url = request.host_url.rstrip("/")
+def _students_list_payload(host_url):
     # Auto-initialize any student lacking profile or internship
     unlinked = User.query.filter_by(role="STUDENT").filter(
         db.or_(~User.profile.has(), ~User.internship.has())
@@ -124,12 +118,21 @@ def students():
     users = query.order_by(User.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
     results = [student_data(u, host_url) for u in users]
 
-    return jsonify({
+    return {
         "count": total_count,
         "total_candidates": total_candidates,
         "page": page,
         "results": results,
-    })
+    }
+
+
+@cert_admin_bp.route("/api/admin/students/", methods=["GET"])
+@cert_admin_bp.route("/api/admin/students", methods=["GET"])
+@cert_admin_bp.route("/api/admin/internships/", methods=["GET"])
+@cert_admin_bp.route("/api/admin/internships", methods=["GET"])
+@admin_required
+def students():
+    return jsonify(_students_list_payload(request.host_url.rstrip("/")))
 
 
 @cert_admin_bp.route("/api/admin/students/<int:pk>/", methods=["GET", "PUT", "DELETE"])
@@ -270,6 +273,11 @@ def update_status(pk):
         return jsonify({"detail": "Invalid status target."}), 400
 
     prev_status = internship.status
+    if target in ["APPROVED", "IN_PROGRESS"] and prev_status in ["REGISTERED", "PENDING_APPROVAL", "PENDING", "REJECTED"]:
+        if not getattr(internship, "sent_to_admin", False):
+            return jsonify({
+                "detail": "Candidate approval is locked until Counseller enters payment details and sends to Admin."
+            }), 403
     internship.status = target
     if target == "COMPLETED":
         internship.completed_at = datetime.now(timezone.utc)
@@ -308,6 +316,11 @@ def approve_candidate(pk):
     internship = resolve_target_internship(pk)
     if not internship:
         return jsonify({"detail": "Candidate or Internship not found."}), 404
+
+    if not getattr(internship, "sent_to_admin", False) and internship.status in ["REGISTERED", "PENDING_APPROVAL", "PENDING", "REJECTED"]:
+        return jsonify({
+            "detail": "Candidate approval is locked until Counseller enters payment details and sends to Admin."
+        }), 403
 
     user = internship.student
     profile = user.profile
@@ -594,5 +607,128 @@ def admin_appointment_letter(pk):
         return response
     except Exception as e:
         return jsonify({"detail": f"Failed to generate appointment letter PDF: {str(e)}"}), 500
+
+
+# =====================================================================
+# COUNSELLER PORTAL ROUTES (Dashboard, Candidates, Payment & Send)
+# =====================================================================
+
+def _validate_counseller_payment(payment_method, payment_amount, require_both=False):
+    pm = (str(payment_method).strip() if payment_method is not None else "")
+    if pm:
+        pm_norm = {"cash": "Cash", "upi": "UPI"}.get(pm.lower())
+        if not pm_norm:
+            return None, None, "Payment method must be Cash or UPI."
+    else:
+        pm_norm = None
+
+    amt_raw = (str(payment_amount).strip() if payment_amount is not None else "")
+    amt_val = None
+    if amt_raw:
+        try:
+            num = float(amt_raw)
+            if num <= 0:
+                return None, None, "Amount must be greater than 0."
+            amt_val = str(int(num)) if num.is_integer() else f"{num:.2f}"
+        except ValueError:
+            return None, None, "Please enter a valid numeric amount."
+
+    if require_both and (not pm_norm or not amt_val):
+        return None, None, "Please select Payment Method (Cash or UPI) and enter a valid Amount before sending to Admin."
+
+    return pm_norm, amt_val, None
+
+
+@cert_admin_bp.route("/api/counseller/dashboard/", methods=["GET"])
+@cert_admin_bp.route("/api/counseller/dashboard", methods=["GET"])
+@counseller_required
+def counseller_dashboard():
+    host_url = request.host_url.rstrip("/")
+    students_query = User.query.filter_by(role="STUDENT").order_by(User.created_at.desc())
+    recent_students = [student_data(u, host_url) for u in students_query.limit(5).all()]
+
+    counts = {
+        "Total candidates": User.query.filter_by(role="STUDENT").count(),
+        "Pending send to admin": Internship.query.filter(
+            db.or_(Internship.sent_to_admin == False, Internship.sent_to_admin.is_(None))
+        ).count(),
+        "Sent to admin": Internship.query.filter_by(sent_to_admin=True).count(),
+        "Approved candidates": Internship.query.filter(
+            Internship.status.in_(["APPROVED", "IN_PROGRESS", "COMPLETED", "CERTIFICATE_ISSUED"])
+        ).count(),
+    }
+    return jsonify({
+        "counts": counts,
+        "recent_students": recent_students,
+    })
+
+
+@cert_admin_bp.route("/api/counseller/students/", methods=["GET"])
+@cert_admin_bp.route("/api/counseller/students", methods=["GET"])
+@counseller_required
+def counseller_students():
+    return jsonify(_students_list_payload(request.host_url.rstrip("/")))
+
+
+@cert_admin_bp.route("/api/counseller/students/<int:pk>/payment/", methods=["PATCH", "POST"])
+@counseller_required
+def counseller_save_payment(pk):
+    host_url = request.host_url.rstrip("/")
+    user = User.query.filter_by(id=pk, role="STUDENT").first()
+    if not user:
+        return jsonify({"detail": "Candidate not found."}), 404
+    ensure_student_records(user)
+    internship = user.internship
+
+    data = request.get_json() or {}
+    pm_input = data["payment_method"] if "payment_method" in data else internship.payment_method
+    amt_input = data["payment_amount"] if "payment_amount" in data else internship.payment_amount
+
+    pm_norm, amt_val, err = _validate_counseller_payment(pm_input, amt_input, require_both=False)
+    if err:
+        return jsonify({"detail": err}), 400
+
+    if "payment_method" in data:
+        internship.payment_method = pm_norm
+    if "payment_amount" in data:
+        internship.payment_amount = amt_val
+    db.session.commit()
+
+    return jsonify({
+        "success": True,
+        "message": f"Payment details saved for {user.full_name}.",
+        "student": student_data(user, host_url),
+    })
+
+
+@cert_admin_bp.route("/api/counseller/students/<int:pk>/send-to-admin/", methods=["POST"])
+@counseller_required
+def counseller_send_to_admin(pk):
+    host_url = request.host_url.rstrip("/")
+    user = User.query.filter_by(id=pk, role="STUDENT").first()
+    if not user:
+        return jsonify({"detail": "Candidate not found."}), 404
+    ensure_student_records(user)
+    internship = user.internship
+
+    data = request.get_json(silent=True) or {}
+    pm_input = data.get("payment_method") if data.get("payment_method") is not None else internship.payment_method
+    amt_input = data.get("payment_amount") if data.get("payment_amount") is not None else internship.payment_amount
+
+    pm_norm, amt_val, err = _validate_counseller_payment(pm_input, amt_input, require_both=True)
+    if err:
+        return jsonify({"detail": err}), 400
+
+    internship.payment_method = pm_norm
+    internship.payment_amount = amt_val
+    internship.sent_to_admin = True
+    internship.sent_to_admin_at = datetime.now(timezone.utc)
+    db.session.commit()
+
+    return jsonify({
+        "success": True,
+        "message": f"{user.full_name} sent to Admin! Admin approval is now unlocked.",
+        "student": student_data(user, host_url),
+    })
 
 
