@@ -560,7 +560,9 @@ export default function Students() {
                 </table>
                 {!data.results.length && (
                   <p className="text-center py-4 text-secondary">
-                    No candidates match these filters.
+                    {searchParams.get("start_date") || searchParams.get("end_date")
+                      ? "No data matches this date."
+                      : "No candidates match these filters."}
                   </p>
                 )}
               </div>
