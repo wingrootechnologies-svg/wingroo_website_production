@@ -1170,6 +1170,74 @@ class BackendQATestCase(unittest.TestCase):
                     db.session.delete(u)
             db.session.commit()
 
+    def test_27_iie_candidate_intern_no_fee_payment(self):
+        """QA Test: Selecting 'IIE Candidate Intern' auto-sets Amount to 'Not needed', unlocks Admin, and renders PDFs cleanly"""
+        email = "iie_intern_qa@wingrootech.com"
+        with self.app.app_context():
+            u = User.query.filter_by(email=email).first()
+            if u:
+                db.session.delete(u)
+            db.session.commit()
+
+        reg = self.client.post("/api/auth/register/", json={
+            "full_name": "IIE Candidate Intern QA",
+            "email": email,
+            "password": "QAPassword123!",
+            "confirm_password": "QAPassword123!",
+            "candidate_code": "wingroo",
+            "mobile_number": "9876541111",
+            "candidate_type": "COLLEGE_INTERN",
+            "college_name": "IIE Institute",
+            "department": "CSE",
+            "course": "B.E",
+            "project_name": "AI & ML",
+            "duration": "1 Month Internship Program",
+            "branch": "Hopes",
+            "internship_mode": "Offline",
+            "gender": "FEMALE",
+        })
+        self.assertEqual(reg.status_code, 201)
+        sid = reg.get_json()["user"]["id"]
+
+        c_id, c_headers, _ = self._create_and_login_counseller("t27_c@wingrootech.com", branch="Hopes")
+
+        # Select IIE Candidate Intern radio -> payment_amount auto-set to 'Not needed'
+        pm_res = self.client.patch(
+            f"/api/counseller/students/{sid}/payment/",
+            json={"payment_method": "IIE Candidate Intern"},
+            headers=c_headers,
+        )
+        self.assertEqual(pm_res.status_code, 200)
+        self.assertEqual(pm_res.get_json()["student"]["payment_method"], "IIE Candidate Intern")
+        self.assertEqual(pm_res.get_json()["student"]["payment_amount"], "Not needed")
+
+        # Send to Admin succeeds without numeric amount
+        send_res = self.client.post(
+            f"/api/counseller/students/{sid}/send-to-admin/",
+            json={"payment_method": "IIE Candidate Intern"},
+            headers=c_headers,
+        )
+        self.assertEqual(send_res.status_code, 200)
+        self.assertTrue(send_res.get_json()["student"]["sent_to_admin"])
+        self.assertEqual(send_res.get_json()["student"]["payment_amount"], "Not needed")
+
+        # Admin receipt PDF & Consolidated PDF export both render cleanly without crashing on 'Not needed'
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        rcp = self.client.get(f"/api/admin/students/{sid}/receipt/", headers=admin_headers)
+        self.assertEqual(rcp.status_code, 200)
+        self.assertTrue(rcp.data.startswith(b"%PDF"))
+
+        rep_pdf = self.client.get(f"/api/admin/reports/consolidated/export/?format=pdf&search={email}", headers=admin_headers)
+        self.assertEqual(rep_pdf.status_code, 200)
+        self.assertTrue(rep_pdf.data.startswith(b"%PDF"))
+
+        with self.app.app_context():
+            for uid in (sid, c_id):
+                u = User.query.filter_by(id=uid).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(BackendQATestCase)

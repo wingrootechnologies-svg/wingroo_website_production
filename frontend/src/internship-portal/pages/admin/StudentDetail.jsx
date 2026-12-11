@@ -243,7 +243,7 @@ export default function StudentDetail() {
               <span>
                 Unlocked by Counseller
                 {(data.payment_method || data.payment_amount) && (
-                  <> — Payment: <strong>{data.payment_method || "Recorded"}</strong>{data.payment_amount ? ` · ₹${data.payment_amount}` : ""}</>
+                  <> — Payment: <strong>{data.payment_method || "Recorded"}</strong>{data.payment_amount ? (data.payment_amount === "Not needed" ? " · Not needed" : ` · ₹${data.payment_amount}`) : ""}</>
                 )}
               </span>
             </div>

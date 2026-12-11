@@ -466,7 +466,7 @@ export default function Students() {
                                 (s.payment_method || s.payment_amount) && (
                                   <small className="text-success fw-semibold d-block" style={{ fontSize: "0.72rem" }}>
                                     <i className="bi bi-cash-coin me-1"></i>
-                                    {s.payment_method || "Paid"}{s.payment_amount ? ` · ₹${s.payment_amount}` : ""}
+                                    {s.payment_method || "Paid"}{s.payment_amount ? (s.payment_amount === "Not needed" ? " · Not needed" : ` · ₹${s.payment_amount}`) : ""}
                                   </small>
                                 )
                               ) : (

@@ -149,6 +149,7 @@ export default function Reports() {
               <option value="">All Methods</option>
               <option value="Cash">Cash</option>
               <option value="UPI">UPI</option>
+              <option value="IIE Candidate Intern">IIE Candidate Intern</option>
             </select>
           </div>
           <div className="col-md-2">
@@ -297,7 +298,13 @@ export default function Reports() {
                         <td>{r.branch}</td>
                         <td>{dateLabel(r.start_date)}</td>
                         <td>{r.payment_method || "—"}</td>
-                        <td className="text-end">{r.payment_amount ? `₹${r.payment_amount}` : "—"}</td>
+                        <td className="text-end">
+                          {r.payment_amount
+                            ? r.payment_amount === "Not needed"
+                              ? "Not needed"
+                              : `₹${r.payment_amount}`
+                            : "—"}
+                        </td>
                         <td>{r.receipt_number || "—"}</td>
                         <td><Status value={r.status} /></td>
                       </tr>

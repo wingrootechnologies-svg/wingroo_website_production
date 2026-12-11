@@ -123,10 +123,13 @@ def render_payment_receipt_pdf(receipt_data):
     c.drawString(card_x + 18 * mm, amt_y + 1.5 * mm, "Total Amount Paid")
 
     amt_raw = receipt_data.get("payment_amount") or "0"
-    try:
-        amt_fmt = f"Rs. {float(amt_raw):,.2f}"
-    except Exception:
-        amt_fmt = f"Rs. {amt_raw}"
+    if str(amt_raw).strip().lower() == "not needed":
+        amt_fmt = "Not needed"
+    else:
+        try:
+            amt_fmt = f"Rs. {float(amt_raw):,.2f}"
+        except Exception:
+            amt_fmt = f"Rs. {amt_raw}"
     c.setFont("Helvetica-Bold", 14)
     c.setFillColor(accent_indigo)
     c.drawRightString(card_x + card_w - 18 * mm, amt_y + 1 * mm, amt_fmt)
@@ -326,7 +329,14 @@ def render_consolidated_report_pdf(report_data, filter_label="All Branches & All
         c.drawString(62 * mm, y, str(rec.get("branch") or "100ft")[:12])
         c.drawString(84 * mm, y, str(rec.get("payment_method") or "—"))
         amt = rec.get("payment_amount")
-        c.drawRightString(120 * mm, y, f"{float(amt):,.2f}" if amt else "—")
+        if amt:
+            try:
+                amt_cell = f"{float(amt):,.2f}"
+            except (TypeError, ValueError):
+                amt_cell = str(amt)[:16]
+        else:
+            amt_cell = "—"
+        c.drawRightString(120 * mm, y, amt_cell)
         c.drawString(125 * mm, cur_y := y, str(rec.get("receipt_number") or "—")[:19])
         c.drawString(164 * mm, y, str(rec.get("status") or "REGISTERED")[:16])
         c.setStrokeColor(colors.HexColor("#f1f5f9"))

@@ -103,17 +103,19 @@ export default function CounsellerCandidates() {
   }
 
   async function handleRadioChange(student, method) {
-    const currentAmount = (drafts[student.id]?.payment_amount ?? student.payment_amount ?? "").toString().trim();
+    const isIIE = method === "IIE Candidate Intern";
+    const prevAmount = (drafts[student.id]?.payment_amount ?? student.payment_amount ?? "").toString().trim();
+    const nextAmount = isIIE ? "Not needed" : (prevAmount.toLowerCase() === "not needed" ? "" : prevAmount);
+
     setDrafts((prev) => ({
       ...prev,
-      [student.id]: { ...(prev[student.id] || {}), payment_method: method },
+      [student.id]: { ...(prev[student.id] || {}), payment_method: method, payment_amount: nextAmount },
     }));
     setError("");
     setSuccessMsg("");
     setBusyRows((b) => ({ ...b, [student.id]: true }));
     try {
-      const payload = { payment_method: method };
-      if (currentAmount) payload.payment_amount = currentAmount;
+      const payload = { payment_method: method, payment_amount: nextAmount };
       const res = await api.patch(`/counseller/students/${student.id}/payment/`, payload);
       if (res.data?.student) updateStudentRow(res.data.student);
       setSavedRows((s) => ({ ...s, [student.id]: true }));
@@ -134,6 +136,7 @@ export default function CounsellerCandidates() {
 
   async function handleSavePayment(student) {
     const draft = drafts[student.id] || {};
+    if (draft.payment_method === "IIE Candidate Intern") return;
     const amountStr = (draft.payment_amount ?? "").toString().trim();
     const num = Number(amountStr);
     if (!amountStr || Number.isNaN(num) || num <= 0) {
@@ -161,14 +164,17 @@ export default function CounsellerCandidates() {
   async function handleSendToAdmin(student) {
     const draft = drafts[student.id] || {};
     const method = (draft.payment_method || student.payment_method || "").trim();
-    const amountStr = (draft.payment_amount ?? student.payment_amount ?? "").toString().trim();
+    const isIIE = method === "IIE Candidate Intern";
+    const amountStr = isIIE
+      ? "Not needed"
+      : (draft.payment_amount ?? student.payment_amount ?? "").toString().trim();
     const num = Number(amountStr);
 
     if (!method) {
-      setError(`Please select Payment Method (Cash or UPI) for ${student.full_name}.`);
+      setError(`Please select Payment Method (Cash, UPI, or IIE Candidate Intern) for ${student.full_name}.`);
       return;
     }
-    if (!amountStr || Number.isNaN(num) || num <= 0) {
+    if (!isIIE && (!amountStr || Number.isNaN(num) || num <= 0)) {
       setError(`Please enter a valid positive Amount for ${student.full_name}.`);
       return;
     }
@@ -438,56 +444,68 @@ export default function CounsellerCandidates() {
                             </small>
                           </td>
                           <td>
-                            <div className="d-flex gap-3 align-items-center text-nowrap">
-                              {["Cash", "UPI"].map((opt) => (
-                                <label
-                                  key={opt}
-                                  className="form-check form-check-inline mb-0 d-inline-flex align-items-center gap-1"
-                                  style={{ cursor: rowBusy ? "wait" : "pointer" }}
-                                >
-                                  <input
-                                    type="radio"
-                                    className="form-check-input mt-0"
-                                    name={`payment-method-${s.id}`}
-                                    value={opt}
-                                    checked={draft.payment_method === opt}
-                                    disabled={rowBusy}
-                                    onChange={() => handleRadioChange(s, opt)}
-                                  />
-                                  <span className="small fw-semibold">{opt}</span>
-                                </label>
-                              ))}
+                            <div className="d-flex flex-column gap-1 text-nowrap">
+                              <div className="d-flex gap-3 align-items-center">
+                                {["Cash", "UPI", "IIE Candidate Intern"].map((opt) => (
+                                  <label
+                                    key={opt}
+                                    className="form-check form-check-inline mb-0 d-inline-flex align-items-center gap-1"
+                                    style={{ cursor: rowBusy ? "wait" : "pointer" }}
+                                  >
+                                    <input
+                                      type="radio"
+                                      className="form-check-input mt-0"
+                                      name={`payment-method-${s.id}`}
+                                      value={opt}
+                                      checked={draft.payment_method === opt}
+                                      disabled={rowBusy}
+                                      onChange={() => handleRadioChange(s, opt)}
+                                    />
+                                    <span className="small fw-semibold">{opt}</span>
+                                  </label>
+                                ))}
+                              </div>
                             </div>
                           </td>
                           <td>
-                            <div style={{ minWidth: "130px" }}>
-                              <input
-                                type="number"
-                                min="1"
-                                step="any"
-                                className="form-control form-control-sm"
-                                placeholder="Enter amount"
-                                aria-label={`Amount for ${s.full_name}`}
-                                value={draft.payment_amount ?? ""}
-                                disabled={rowBusy}
-                                onChange={(e) => handleAmountChange(s.id, e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    handleSavePayment(s);
-                                  }
-                                }}
-                              />
-                              <small className="text-secondary d-block mt-1" style={{ fontSize: "0.7rem" }}>
-                                {savedRows[s.id] ? (
-                                  <span className="text-success fw-semibold">
-                                    <i className="bi bi-check2-circle me-1"></i>Saved
-                                  </span>
-                                ) : (
-                                  "Press Enter to save"
-                                )}
-                              </small>
-                            </div>
+                            {(() => {
+                              const isIIE = draft.payment_method === "IIE Candidate Intern";
+                              return (
+                                <div style={{ minWidth: "130px" }}>
+                                  <input
+                                    type={isIIE ? "text" : "number"}
+                                    min={isIIE ? undefined : "1"}
+                                    step={isIIE ? undefined : "any"}
+                                    className={`form-control form-control-sm ${isIIE ? "bg-light text-secondary fw-semibold" : ""}`}
+                                    placeholder={isIIE ? "Not needed" : "Enter amount"}
+                                    aria-label={`Amount for ${s.full_name}`}
+                                    value={isIIE ? "Not needed" : (draft.payment_amount ?? "")}
+                                    disabled={rowBusy || isIIE}
+                                    readOnly={isIIE}
+                                    onChange={(e) => handleAmountChange(s.id, e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (!isIIE && e.key === "Enter") {
+                                        e.preventDefault();
+                                        handleSavePayment(s);
+                                      }
+                                    }}
+                                  />
+                                  <small className="text-secondary d-block mt-1" style={{ fontSize: "0.7rem" }}>
+                                    {isIIE ? (
+                                      <span className="text-secondary">
+                                        <i className="bi bi-slash-circle me-1"></i>Not needed
+                                      </span>
+                                    ) : savedRows[s.id] ? (
+                                      <span className="text-success fw-semibold">
+                                        <i className="bi bi-check2-circle me-1"></i>Saved
+                                      </span>
+                                    ) : (
+                                      "Press Enter to save"
+                                    )}
+                                  </small>
+                                </div>
+                              );
+                            })()}
                           </td>
                           <td>
                             {s.sent_to_admin ? (
