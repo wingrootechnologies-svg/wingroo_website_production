@@ -294,7 +294,7 @@ export default function CounsellerCandidates() {
               onChange={(e) => updateImmediateFilter("status", e.target.value)}
             >
               <option value="">All statuses</option>
-              {["REGISTERED", "APPROVED", "IN_PROGRESS", "COMPLETED", "CERTIFICATE_ISSUED"].map((st) => (
+              {["REGISTERED", "IN_PROGRESS", "CERTIFICATE_ISSUED"].map((st) => (
                 <option key={st}>{st}</option>
               ))}
             </select>

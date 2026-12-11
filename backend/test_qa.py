@@ -1096,6 +1096,72 @@ class BackendQATestCase(unittest.TestCase):
                     db.session.delete(u)
             db.session.commit()
 
+    def test_26_three_stage_status_lifecycle(self):
+        """QA Test: Candidate transitions cleanly REGISTERED -> IN_PROGRESS (appointment letter) -> CERTIFICATE_ISSUED"""
+        email = "lifecycle_3stage_qa@wingrootech.com"
+        with self.app.app_context():
+            u = User.query.filter_by(email=email).first()
+            if u:
+                db.session.delete(u)
+            db.session.commit()
+
+        reg = self.client.post("/api/auth/register/", json={
+            "full_name": "Three Stage QA",
+            "email": email,
+            "password": "QAPassword123!",
+            "confirm_password": "QAPassword123!",
+            "candidate_code": "wingroo",
+            "mobile_number": "9876598765",
+            "candidate_type": "COLLEGE_INTERN",
+            "college_name": "PSG College",
+            "department": "CSE",
+            "course": "B.E",
+            "project_name": "AI & ML",
+            "duration": "1 Month Internship Program",
+            "branch": "100ft",
+            "start_date": "2026-12-01",
+            "internship_mode": "Offline",
+            "gender": "MALE",
+        })
+        self.assertEqual(reg.status_code, 201)
+        sid = reg.get_json()["user"]["id"]
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+
+        # 1. Initially REGISTERED
+        d1 = self.client.get(f"/api/admin/students/{sid}/", headers=admin_headers).get_json()
+        self.assertEqual(d1["status"], "REGISTERED")
+        iid = d1["internship_id"]
+
+        # 2. Counseller sends -> Admin approves & sends Appointment Letter -> IN_PROGRESS
+        c_id, c_headers, _ = self._create_and_login_counseller("t26_c@wingrootech.com")
+        self.client.post(f"/api/counseller/students/{sid}/send-to-admin/", json={"payment_method": "UPI", "payment_amount": "500"}, headers=c_headers)
+        appr = self.client.post(f"/api/admin/students/{sid}/approve/", headers=admin_headers)
+        self.assertEqual(appr.status_code, 200)
+        self.assertEqual(appr.get_json()["student"]["status"], "IN_PROGRESS")
+
+        in_prog_list = self.client.get(f"/api/admin/students/?status=IN_PROGRESS&search={email}", headers=admin_headers).get_json()
+        self.assertEqual(in_prog_list["count"], 1)
+
+        # 3. Set end date + generate certificate -> CERTIFICATE_ISSUED
+        ed = self.client.patch(f"/api/admin/internships/{iid}/end-date/", json={"end_date": "2026-12-30"}, headers=admin_headers)
+        self.assertEqual(ed.status_code, 200)
+        gen = self.client.post(f"/api/admin/certificates/generate/{iid}/", headers=admin_headers)
+        self.assertEqual(gen.status_code, 201)
+
+        d3 = self.client.get(f"/api/admin/students/{sid}/", headers=admin_headers).get_json()
+        self.assertEqual(d3["status"], "CERTIFICATE_ISSUED")
+
+        cert_list = self.client.get(f"/api/admin/students/?status=CERTIFICATE_ISSUED&search={email}", headers=admin_headers).get_json()
+        self.assertEqual(cert_list["count"], 1)
+
+        # Cleanup
+        with self.app.app_context():
+            for uid in (sid, c_id):
+                u = User.query.filter_by(id=uid).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(BackendQATestCase)
