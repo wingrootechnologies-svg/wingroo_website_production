@@ -111,6 +111,20 @@ export default function StudentDetail() {
     }
   }
 
+  async function showPaymentReceipt() {
+    setBusy(true);
+    setError("");
+    try {
+      const blob = await pdfBlob(`/admin/students/${data.id}/receipt/`);
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank");
+    } catch (e) {
+      setError(await errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function handleStartGenerate() {
     setError("");
     if (!data.internship_id) {
@@ -355,6 +369,17 @@ export default function StudentDetail() {
               }
             >
               Mark completed
+            </button>
+          )}
+
+          {data.sent_to_admin && data.receipt_number && (
+            <button
+              type="button"
+              className="btn btn-outline-success d-flex align-items-center gap-2"
+              disabled={busy}
+              onClick={showPaymentReceipt}
+            >
+              <i className="bi bi-receipt"></i> Payment Receipt ({data.receipt_number})
             </button>
           )}
 

@@ -203,6 +203,12 @@ export default function CounsellerCandidates() {
         </div>
         {data && (
           <div className="d-flex align-items-center gap-2 flex-wrap">
+            {data.assigned_branch && data.assigned_branch !== "ALL" && (
+              <div className="bg-info-subtle text-info-emphasis border border-info-subtle rounded-pill px-3 py-2 fw-semibold">
+                <i className="bi bi-geo-alt-fill me-1" aria-hidden="true"></i>
+                Branch: {data.assigned_branch}
+              </div>
+            )}
             <div className="bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-2 fw-semibold">
               <i className="bi bi-people-fill me-2" aria-hidden="true"></i>
               Total Candidates: {data.total_candidates ?? data.count}
@@ -261,7 +267,12 @@ export default function CounsellerCandidates() {
             <select
               id="c-branch"
               className="form-select"
-              value={filters.branch || ""}
+              value={
+                data?.assigned_branch && data.assigned_branch !== "ALL"
+                  ? data.assigned_branch
+                  : filters.branch || ""
+              }
+              disabled={Boolean(data?.assigned_branch && data.assigned_branch !== "ALL")}
               onChange={(e) => updateImmediateFilter("branch", e.target.value)}
             >
               <option value="">All branches</option>
@@ -484,6 +495,11 @@ export default function CounsellerCandidates() {
                                 <span className="badge text-bg-success d-inline-flex align-items-center gap-1" style={{ width: "fit-content", fontSize: "0.75rem" }}>
                                   <i className="bi bi-check-circle-fill"></i> Sent to Admin
                                 </span>
+                                {s.receipt_number && (
+                                  <small className="text-dark fw-semibold" style={{ fontSize: "0.72rem" }}>
+                                    Receipt: {s.receipt_number}
+                                  </small>
+                                )}
                                 <small className="text-success fw-semibold" style={{ fontSize: "0.72rem" }}>
                                   <i className="bi bi-unlock-fill me-1"></i>Unlocked for Admin
                                 </small>
