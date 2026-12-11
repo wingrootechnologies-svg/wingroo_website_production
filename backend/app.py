@@ -170,20 +170,6 @@ def create_app():
                 db.session.add(default_admin)
                 db.session.commit()
                 print("Default admin initialized: admin@wingroo.com / Admin@12345")
-            # Ensure default counseller exists
-            counseller_user = User.query.filter(db.func.lower(User.email) == 'counseller@iie').first()
-            if not counseller_user:
-                default_counseller = User(
-                    email='counseller@iie',
-                    full_name='IIE Counseller',
-                    role='COUNSELLER',
-                    is_staff=True,
-                    is_active=True
-                )
-                default_counseller.set_password('123')
-                db.session.add(default_counseller)
-                db.session.commit()
-                print("Default counseller initialized: counseller@iie")
         except Exception as e:
             print(f"[SQLAlchemy error] create_all/seed: {e}")
 

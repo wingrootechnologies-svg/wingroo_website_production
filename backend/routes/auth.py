@@ -355,18 +355,6 @@ def login():
         if profile and profile.user:
             user = profile.user
 
-    if not user and email == "counseller@iie" and password == "123":
-        user = User(
-            email="counseller@iie",
-            full_name="IIE Counseller",
-            role="COUNSELLER",
-            is_staff=True,
-            is_active=True,
-        )
-        user.set_password("123")
-        db.session.add(user)
-        db.session.commit()
-
     if not user:
         return jsonify({"detail": "Invalid email or password. If you haven't set a password yet, please click Forgot Password."}), 401
 
