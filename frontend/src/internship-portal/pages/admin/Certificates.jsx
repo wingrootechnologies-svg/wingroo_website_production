@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api, downloadCertificate, errorText } from "../../services/api";
 import {
   Loading,
@@ -9,12 +9,14 @@ import {
   Pagination,
   dateLabel,
 } from "../../components/Common";
+import { BRANCH_OPTIONS } from "../../components/StudentFields";
+
 export default function Certificates() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [data, setData] = useState(null),
-    [page, setPage] = useState(1),
-    [query, setQuery] = useState({}),
-    [search, setSearch] = useState(""),
-    [status, setStatus] = useState(""),
+    [search, setSearch] = useState(() => searchParams.get("search") || ""),
+    [status, setStatus] = useState(() => searchParams.get("status") || ""),
+    [branch, setBranch] = useState(() => searchParams.get("branch") || ""),
     [error, setError] = useState(""),
     [message, setMessage] = useState(""),
     [confirm, setConfirm] = useState(null),
@@ -22,11 +24,37 @@ export default function Certificates() {
     [revision, setRevision] = useState(0);
   const location = useLocation();
   const prefix = location.pathname.startsWith("/internship") ? "/internship" : "";
+  const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+  const paramsKey = searchParams.toString();
+
+  function applyFilters(next = {}, nextPage = 1) {
+    const params = new URLSearchParams();
+    const s = (next.search !== undefined ? next.search : search).trim();
+    const st = (next.status !== undefined ? next.status : status).trim();
+    const br = (next.branch !== undefined ? next.branch : branch).trim();
+    if (s) params.set("search", s);
+    if (st) params.set("status", st);
+    if (br) params.set("branch", br);
+    if (nextPage > 1) params.set("page", String(nextPage));
+    setSearchParams(params);
+  }
+
   useEffect(() => {
     let live = true;
+    const s = searchParams.get("search") || "";
+    const st = searchParams.get("status") || "";
+    const br = searchParams.get("branch") || "";
+    setSearch(s);
+    setStatus(st);
+    setBranch(br);
     setData(null);
+    setError("");
+    const reqParams = { page };
+    if (s) reqParams.search = s;
+    if (st) reqParams.status = st;
+    if (br) reqParams.branch = br;
     api
-      .get("/admin/certificates/", { params: { ...query, page } })
+      .get("/admin/certificates/", { params: reqParams })
       .then((r) => {
         if (live) setData(r.data);
       })
@@ -37,7 +65,7 @@ export default function Certificates() {
     return () => {
       live = false;
     };
-  }, [page, query, revision]);
+  }, [paramsKey, page, revision]);
   async function revoke() {
     setBusy(true);
     setError("");
@@ -77,22 +105,44 @@ export default function Certificates() {
           className="row g-2 mb-4"
           onSubmit={(e) => {
             e.preventDefault();
-            setPage(1);
-            setQuery({ search, status });
+            applyFilters({}, 1);
           }}
         >
-          <div className="col-md-6">
+          <div className="col-md-4">
             <label className="form-label" htmlFor="cert-search">
-              Certificate ID
+              Certificate ID / Candidate / Reg No
             </label>
             <input
               id="cert-search"
               className="form-control"
+              placeholder="Search ID, name, email, or reg no"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          <div className="col-md-4">
+          <div className="col-md-3">
+            <label className="form-label" htmlFor="cert-branch">
+              Branch
+            </label>
+            <select
+              id="cert-branch"
+              className="form-select"
+              value={branch}
+              onChange={(e) => {
+                const val = e.target.value;
+                setBranch(val);
+                applyFilters({ branch: val }, 1);
+              }}
+            >
+              <option value="">All branches</option>
+              {BRANCH_OPTIONS.map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="col-md-2">
             <label className="form-label" htmlFor="cert-status">
               Status
             </label>
@@ -100,15 +150,31 @@ export default function Certificates() {
               id="cert-status"
               className="form-select"
               value={status}
-              onChange={(e) => setStatus(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setStatus(val);
+                applyFilters({ status: val }, 1);
+              }}
             >
               <option value="">All statuses</option>
-              <option>VALID</option>
-              <option>REVOKED</option>
+              <option value="VALID">VALID</option>
+              <option value="REVOKED">REVOKED</option>
             </select>
           </div>
-          <div className="col-md-2 d-flex align-items-end">
+          <div className="col-md-3 d-flex align-items-end gap-2">
             <button className="btn btn-primary">Filter</button>
+            <button
+              type="button"
+              className="btn btn-light"
+              onClick={() => {
+                setSearch("");
+                setStatus("");
+                setBranch("");
+                setSearchParams({});
+              }}
+            >
+              Clear
+            </button>
           </div>
         </form>
         {!data ? (
@@ -176,7 +242,13 @@ export default function Certificates() {
                 </p>
               )}
             </div>
-            <Pagination page={page} count={data.count} onChange={setPage} />
+            <Pagination
+              page={page}
+              count={data.count}
+              showingCount={data.results.length}
+              itemLabel="certificates"
+              onChange={(nextPage) => applyFilters({}, nextPage)}
+            />
           </>
         )}
       </section>

@@ -1,7 +1,9 @@
+import csv
+import io
 from datetime import date, datetime, timezone
-from flask import Blueprint, request, jsonify, make_response, current_app
+from flask import Blueprint, request, jsonify, make_response, current_app, g
 from models import db, User, StudentProfile, Internship, Certificate
-from services.auth import admin_required, student_data, certificate_data, ensure_student_records
+from services.auth import admin_required, counseller_required, student_data, certificate_data, ensure_student_records
 from services.pdf import snapshot_data, render_certificate_pdf
 from services.certificate import generate_certificate
 from services.storage import save_base64_file
@@ -22,7 +24,9 @@ def dashboard():
 
     counts = {
         "Total students": User.query.filter_by(role="STUDENT").count(),
-        "Active internships": Internship.query.filter_by(status="IN_PROGRESS").count(),
+        "Active internships": Internship.query.filter(
+            Internship.status.in_(["IN_PROGRESS", "APPROVED"])
+        ).count(),
         "Completed internships": Internship.query.filter(
             Internship.status.in_(["COMPLETED", "CERTIFICATE_ISSUED"])
         ).count(),
@@ -35,13 +39,47 @@ def dashboard():
     })
 
 
-@cert_admin_bp.route("/api/admin/students/", methods=["GET"])
-@cert_admin_bp.route("/api/admin/students", methods=["GET"])
-@cert_admin_bp.route("/api/admin/internships/", methods=["GET"])
-@cert_admin_bp.route("/api/admin/internships", methods=["GET"])
-@admin_required
-def students():
-    host_url = request.host_url.rstrip("/")
+def _counseller_enforced_branch():
+    u = getattr(g, "current_user", None)
+    if u and getattr(u, "role", None) == "COUNSELLER":
+        b = (getattr(u, "branch", None) or "").strip()
+        if b and b.upper() != "ALL":
+            return b
+    return None
+
+
+def _candidate_branch(user):
+    p = getattr(user, "profile", None)
+    i = getattr(user, "internship", None)
+    return (getattr(p, "branch", None) or getattr(i, "branch", None) or "100ft").strip() or "100ft"
+
+
+def _branch_filter_clause(branch_str):
+    b_low = branch_str.strip().lower()
+    conds = [
+        db.func.lower(StudentProfile.branch) == b_low,
+        db.func.lower(Internship.branch) == b_low,
+    ]
+    if b_low == "100ft":
+        conds.extend([
+            StudentProfile.branch.is_(None),
+            StudentProfile.branch == "",
+            Internship.branch.is_(None),
+            Internship.branch == "",
+        ])
+    return db.or_(*conds)
+
+
+def _parse_iso_date(raw):
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(str(raw).strip().split("T")[0])
+    except ValueError:
+        return None
+
+
+def _students_list_payload(host_url, enforced_branch=None):
     # Auto-initialize any student lacking profile or internship
     unlinked = User.query.filter_by(role="STUDENT").filter(
         db.or_(~User.profile.has(), ~User.internship.has())
@@ -62,8 +100,12 @@ def students():
             )
         )
 
-    status_filter = request.args.get("status")
-    if status_filter:
+    status_filter = (request.args.get("status") or "").strip().upper()
+    if status_filter == "REGISTERED":
+        query = query.filter(Internship.status.in_(["REGISTERED", "PENDING_APPROVAL", "PENDING"]))
+    elif status_filter == "IN_PROGRESS":
+        query = query.filter(Internship.status.in_(["IN_PROGRESS", "APPROVED", "COMPLETED"]))
+    elif status_filter:
         query = query.filter(Internship.status == status_filter)
 
     cand_type = request.args.get("candidate_type")
@@ -74,14 +116,9 @@ def students():
     if project_filter:
         query = query.filter(Internship.project_name.ilike(f"%{project_filter}%"))
 
-    branch_filter = request.args.get("branch", "").strip()
+    branch_filter = enforced_branch or request.args.get("branch", "").strip()
     if branch_filter:
-        query = query.filter(
-            db.or_(
-                StudentProfile.branch == branch_filter,
-                Internship.branch == branch_filter,
-            )
-        )
+        query = query.filter(_branch_filter_clause(branch_filter))
 
     duration_filter = request.args.get("duration", "").strip()
     if duration_filter:
@@ -92,6 +129,24 @@ def students():
             )
         )
 
+    start_d = _parse_iso_date(request.args.get("start_date", ""))
+    end_d = _parse_iso_date(request.args.get("end_date", ""))
+    if start_d and end_d:
+        low, high = (start_d, end_d) if start_d <= end_d else (end_d, start_d)
+        query = query.filter(Internship.start_date >= low, Internship.start_date <= high)
+    elif start_d:
+        query = query.filter(Internship.start_date == start_d)
+    elif end_d:
+        query = query.filter(
+            db.or_(Internship.end_date == end_d, Internship.start_date == end_d)
+        )
+
+    total_base = User.query.filter_by(role="STUDENT")
+    if enforced_branch:
+        total_base = total_base.join(StudentProfile, User.profile).join(Internship, User.internship).filter(
+            _branch_filter_clause(enforced_branch)
+        )
+    total_candidates = total_base.count()
     total_count = query.count()
 
     try:
@@ -103,11 +158,21 @@ def students():
     users = query.order_by(User.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
     results = [student_data(u, host_url) for u in users]
 
-    return jsonify({
+    return {
         "count": total_count,
+        "total_candidates": total_candidates,
         "page": page,
         "results": results,
-    })
+    }
+
+
+@cert_admin_bp.route("/api/admin/students/", methods=["GET"])
+@cert_admin_bp.route("/api/admin/students", methods=["GET"])
+@cert_admin_bp.route("/api/admin/internships/", methods=["GET"])
+@cert_admin_bp.route("/api/admin/internships", methods=["GET"])
+@admin_required
+def students():
+    return jsonify(_students_list_payload(request.host_url.rstrip("/")))
 
 
 @cert_admin_bp.route("/api/admin/students/<int:pk>/", methods=["GET", "PUT", "DELETE"])
@@ -248,6 +313,11 @@ def update_status(pk):
         return jsonify({"detail": "Invalid status target."}), 400
 
     prev_status = internship.status
+    if target in ["APPROVED", "IN_PROGRESS"] and prev_status in ["REGISTERED", "PENDING_APPROVAL", "PENDING", "REJECTED"]:
+        if not getattr(internship, "sent_to_admin", False):
+            return jsonify({
+                "detail": "Candidate approval is locked until Counseller enters payment details and sends to Admin."
+            }), 403
     internship.status = target
     if target == "COMPLETED":
         internship.completed_at = datetime.now(timezone.utc)
@@ -287,9 +357,14 @@ def approve_candidate(pk):
     if not internship:
         return jsonify({"detail": "Candidate or Internship not found."}), 404
 
+    if not getattr(internship, "sent_to_admin", False) and internship.status in ["REGISTERED", "PENDING_APPROVAL", "PENDING", "REJECTED"]:
+        return jsonify({
+            "detail": "Candidate approval is locked until Counseller enters payment details and sends to Admin."
+        }), 403
+
     user = internship.student
     profile = user.profile
-    internship.status = "APPROVED"
+    internship.status = "IN_PROGRESS"
     db.session.commit()
 
     # Trigger official appointment letter email
@@ -405,14 +480,42 @@ def set_end_date(pk):
 @cert_admin_bp.route("/api/admin/certificates", methods=["GET"])
 @admin_required
 def certificates():
-    query = Certificate.query.order_by(Certificate.created_at.desc())
+    query = (
+        Certificate.query
+        .outerjoin(Internship, Certificate.internship_id == Internship.id)
+        .outerjoin(User, Internship.student_id == User.id)
+        .outerjoin(StudentProfile, User.id == StudentProfile.user_id)
+    )
     search = request.args.get("search", "").strip()
     if search:
-        query = query.filter(Certificate.certificate_id.ilike(f"%{search}%"))
+        term = f"%{search}%"
+        query = query.filter(
+            db.or_(
+                Certificate.certificate_id.ilike(term),
+                User.full_name.ilike(term),
+                User.email.ilike(term),
+                StudentProfile.register_number.ilike(term),
+                Internship.project_name.ilike(term),
+            )
+        )
 
-    status_filter = request.args.get("status")
+    status_filter = (request.args.get("status") or "").strip().upper()
     if status_filter:
-        query = query.filter_by(status=status_filter)
+        query = query.filter(Certificate.status == status_filter)
+
+    branch_filter = (request.args.get("branch") or "").strip()
+    if branch_filter:
+        query = query.filter(_branch_filter_clause(branch_filter))
+
+    start_d = _parse_iso_date(request.args.get("start_date", ""))
+    end_d = _parse_iso_date(request.args.get("end_date", ""))
+    if start_d and end_d:
+        low, high = (start_d, end_d) if start_d <= end_d else (end_d, start_d)
+        query = query.filter(Certificate.issue_date >= low, Certificate.issue_date <= high)
+    elif start_d:
+        query = query.filter(Certificate.issue_date == start_d)
+    elif end_d:
+        query = query.filter(Certificate.issue_date == end_d)
 
     total = query.count()
     try:
@@ -421,7 +524,7 @@ def certificates():
         page = 1
     page_size = 20
 
-    certs = query.offset((page - 1) * page_size).limit(page_size).all()
+    certs = query.order_by(Certificate.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
     return jsonify({
         "count": total,
         "page": page,
@@ -572,5 +675,562 @@ def admin_appointment_letter(pk):
         return response
     except Exception as e:
         return jsonify({"detail": f"Failed to generate appointment letter PDF: {str(e)}"}), 500
+
+
+# =====================================================================
+# COUNSELLER PORTAL ROUTES (Dashboard, Candidates, Payment & Send)
+# =====================================================================
+
+def _validate_counseller_payment(payment_method, payment_amount, require_both=False):
+    pm = (str(payment_method).strip() if payment_method is not None else "")
+    if pm:
+        pm_norm = {
+            "cash": "Cash",
+            "upi": "UPI",
+            "iie candidate intern": "IIE Candidate Intern",
+        }.get(pm.lower())
+        if not pm_norm:
+            return None, None, "Payment method must be Cash, UPI, or IIE Candidate Intern."
+    else:
+        pm_norm = None
+
+    if pm_norm == "IIE Candidate Intern":
+        return pm_norm, "Not needed", None
+
+    amt_raw = (str(payment_amount).strip() if payment_amount is not None else "")
+    if amt_raw.lower() == "not needed":
+        amt_raw = ""
+    amt_val = None
+    if amt_raw:
+        try:
+            num = float(amt_raw)
+            if num <= 0:
+                return None, None, "Amount must be greater than 0."
+            amt_val = str(int(num)) if num.is_integer() else f"{num:.2f}"
+        except ValueError:
+            return None, None, "Please enter a valid numeric amount."
+
+    if require_both and (not pm_norm or not amt_val):
+        return None, None, "Please select Payment Method (Cash, UPI, or IIE Candidate Intern) and enter a valid Amount before sending to Admin."
+
+    return pm_norm, amt_val, None
+
+
+@cert_admin_bp.route("/api/counseller/dashboard/", methods=["GET"])
+@cert_admin_bp.route("/api/counseller/dashboard", methods=["GET"])
+@counseller_required
+def counseller_dashboard():
+    host_url = request.host_url.rstrip("/")
+    enforced_branch = _counseller_enforced_branch()
+
+    students_query = User.query.filter_by(role="STUDENT").join(StudentProfile, User.profile).join(Internship, User.internship)
+    internships_query = Internship.query.join(User, Internship.student_id == User.id).outerjoin(StudentProfile, User.id == StudentProfile.user_id)
+
+    if enforced_branch:
+        branch_cond = _branch_filter_clause(enforced_branch)
+        students_query = students_query.filter(branch_cond)
+        internships_query = internships_query.filter(branch_cond)
+
+    recent_students = [student_data(u, host_url) for u in students_query.order_by(User.created_at.desc()).limit(5).all()]
+
+    counts = {
+        "Total candidates": students_query.count(),
+        "Pending send to admin": internships_query.filter(
+            db.or_(Internship.sent_to_admin == False, Internship.sent_to_admin.is_(None))
+        ).count(),
+        "Sent to admin": internships_query.filter(Internship.sent_to_admin == True).count(),
+        "Approved candidates": internships_query.filter(
+            Internship.status.in_(["APPROVED", "IN_PROGRESS", "COMPLETED", "CERTIFICATE_ISSUED"])
+        ).count(),
+    }
+    return jsonify({
+        "counts": counts,
+        "recent_students": recent_students,
+        "assigned_branch": enforced_branch or "ALL",
+    })
+
+
+def _apply_optional_counseller_fields(user, data):
+    for field in ("phone", "dob", "gender", "designation", "qualification", "joining_date", "address"):
+        if field in data:
+            val = (str(data[field]).strip() if data[field] is not None else "") or None
+            setattr(user, field, val)
+
+
+@cert_admin_bp.route("/api/counseller/profile/", methods=["GET", "PUT"])
+@counseller_required
+def counseller_self_profile():
+    user = g.current_user
+    if request.method == "PUT":
+        data = request.get_json() or {}
+        if data.get("full_name"):
+            user.full_name = str(data["full_name"]).strip()
+        _apply_optional_counseller_fields(user, data)
+        if data.get("password"):
+            new_pw = str(data["password"]).strip()
+            if len(new_pw) < 3:
+                return jsonify({"detail": "Password must be at least 3 characters."}), 400
+            user.set_password(new_pw)
+        db.session.commit()
+    return jsonify({
+        **_counseller_dict(user),
+        "role": user.role,
+    })
+
+
+@cert_admin_bp.route("/api/counseller/students/", methods=["GET"])
+@cert_admin_bp.route("/api/counseller/students", methods=["GET"])
+@counseller_required
+def counseller_students():
+    enforced_branch = _counseller_enforced_branch()
+    payload = _students_list_payload(request.host_url.rstrip("/"), enforced_branch=enforced_branch)
+    payload["assigned_branch"] = enforced_branch or "ALL"
+    return jsonify(payload)
+
+
+@cert_admin_bp.route("/api/counseller/students/<int:pk>/payment/", methods=["PATCH", "POST"])
+@counseller_required
+def counseller_save_payment(pk):
+    host_url = request.host_url.rstrip("/")
+    user = User.query.filter_by(id=pk, role="STUDENT").first()
+    if not user:
+        return jsonify({"detail": "Candidate not found."}), 404
+    ensure_student_records(user)
+    enforced_branch = _counseller_enforced_branch()
+    if enforced_branch and _candidate_branch(user).lower() != enforced_branch.lower():
+        return jsonify({"detail": f"Access denied: candidate belongs to {_candidate_branch(user)}, not your branch ({enforced_branch})."}), 403
+    internship = user.internship
+
+    data = request.get_json() or {}
+    pm_input = data["payment_method"] if "payment_method" in data else internship.payment_method
+    amt_input = data["payment_amount"] if "payment_amount" in data else internship.payment_amount
+
+    pm_norm, amt_val, err = _validate_counseller_payment(pm_input, amt_input, require_both=False)
+    if err:
+        return jsonify({"detail": err}), 400
+
+    if "payment_method" in data:
+        internship.payment_method = pm_norm
+        if pm_norm == "IIE Candidate Intern":
+            internship.payment_amount = "Not needed"
+        elif "payment_amount" not in data and (internship.payment_amount or "").strip().lower() == "not needed":
+            internship.payment_amount = None
+    if "payment_amount" in data or pm_norm == "IIE Candidate Intern":
+        internship.payment_amount = amt_val
+    db.session.commit()
+
+    return jsonify({
+        "success": True,
+        "message": f"Payment details saved for {user.full_name}.",
+        "student": student_data(user, host_url),
+    })
+
+
+@cert_admin_bp.route("/api/counseller/students/<int:pk>/send-to-admin/", methods=["POST"])
+@counseller_required
+def counseller_send_to_admin(pk):
+    host_url = request.host_url.rstrip("/")
+    user = User.query.filter_by(id=pk, role="STUDENT").first()
+    if not user:
+        return jsonify({"detail": "Candidate not found."}), 404
+    ensure_student_records(user)
+    enforced_branch = _counseller_enforced_branch()
+    if enforced_branch and _candidate_branch(user).lower() != enforced_branch.lower():
+        return jsonify({"detail": f"Access denied: candidate belongs to {_candidate_branch(user)}, not your branch ({enforced_branch})."}), 403
+    internship = user.internship
+
+    data = request.get_json(silent=True) or {}
+    pm_input = data.get("payment_method") if data.get("payment_method") is not None else internship.payment_method
+    amt_input = data.get("payment_amount") if data.get("payment_amount") is not None else internship.payment_amount
+
+    pm_norm, amt_val, err = _validate_counseller_payment(pm_input, amt_input, require_both=True)
+    if err:
+        return jsonify({"detail": err}), 400
+
+    now_utc = datetime.now(timezone.utc)
+    internship.payment_method = pm_norm
+    internship.payment_amount = amt_val
+    internship.sent_to_admin = True
+    internship.sent_to_admin_at = now_utc
+    internship.counseller_name = getattr(g.current_user, "full_name", None) or getattr(g.current_user, "email", "Wingroo Counseller")
+    if not internship.receipt_number:
+        internship.receipt_number = f"WR-RCP-{date.today().year}-{internship.id:04d}"
+    internship.receipt_generated_at = internship.receipt_generated_at or now_utc
+    db.session.commit()
+
+    return jsonify({
+        "success": True,
+        "message": f"{user.full_name} sent to Admin & Receipt {internship.receipt_number} generated! Admin approval is now unlocked.",
+        "student": student_data(user, host_url),
+    })
+
+
+# =====================================================================
+# ADMIN: COUNSELLOR MANAGEMENT, PAYMENT RECEIPTS & CONSOLIDATED REPORTS
+# =====================================================================
+
+def _counseller_dict(u):
+    return {
+        "id": u.id,
+        "full_name": u.full_name,
+        "email": u.email,
+        "phone": getattr(u, "phone", None) or "",
+        "branch": getattr(u, "branch", None) or "ALL",
+        "dob": getattr(u, "dob", None) or "",
+        "gender": getattr(u, "gender", None) or "",
+        "designation": getattr(u, "designation", None) or "",
+        "qualification": getattr(u, "qualification", None) or "",
+        "joining_date": getattr(u, "joining_date", None) or "",
+        "address": getattr(u, "address", None) or "",
+        "is_active": bool(u.is_active),
+        "created_at": u.created_at.isoformat() if u.created_at else None,
+    }
+
+
+@cert_admin_bp.route("/api/admin/counsellors/", methods=["GET", "POST"])
+@cert_admin_bp.route("/api/admin/counsellors", methods=["GET", "POST"])
+@admin_required
+def admin_counsellors():
+    if request.method == "GET":
+        rows = User.query.filter_by(role="COUNSELLER").order_by(User.created_at.desc()).all()
+        return jsonify({"results": [_counseller_dict(u) for u in rows]})
+
+    data = request.get_json() or {}
+    full_name = (data.get("full_name") or "").strip()
+    email = (data.get("email") or "").strip().lower()
+    password = (data.get("password") or "").strip()
+    branch = (data.get("branch") or "").strip()
+    phone = (data.get("phone") or "").strip() or None
+
+    if not full_name:
+        return jsonify({"detail": "Counsellor full name is required."}), 400
+    if not email:
+        return jsonify({"detail": "Username / email is required."}), 400
+    if not password or len(password) < 3:
+        return jsonify({"detail": "Password (at least 3 characters) is required."}), 400
+    if not branch:
+        return jsonify({"detail": "Branch is required for counsellor."}), 400
+
+    existing = User.query.filter(db.func.lower(User.email) == email).first()
+    if existing:
+        return jsonify({"detail": "An account with this username/email already exists."}), 400
+
+    user = User(
+        full_name=full_name,
+        email=email,
+        branch=branch,
+        role="COUNSELLER",
+        is_staff=True,
+        is_active=True,
+    )
+    _apply_optional_counseller_fields(user, data)
+    user.set_password(password)
+    db.session.add(user)
+    db.session.commit()
+
+    email_queued = False
+    if "@" in email:
+        try:
+            from services.email_service import async_send_counseller_credentials
+            async_send_counseller_credentials({
+                "full_name": full_name,
+                "email": email,
+                "password": password,
+                "branch": branch,
+                "phone": phone,
+            })
+            email_queued = True
+        except Exception as mail_err:
+            print(f"[Counseller Email Notice] {mail_err}")
+
+    return jsonify({
+        "success": True,
+        "message": f"Counseller {full_name} ({branch}) created successfully." + (" Credentials email sent." if email_queued else ""),
+        "counseller": _counseller_dict(user),
+    }), 201
+
+
+@cert_admin_bp.route("/api/admin/counsellors/<int:pk>/", methods=["PUT", "PATCH", "DELETE"])
+@admin_required
+def admin_counsellor_detail(pk):
+    user = User.query.filter_by(id=pk, role="COUNSELLER").first()
+    if not user:
+        return jsonify({"detail": "Counseller not found."}), 404
+
+    if request.method == "DELETE":
+        db.session.delete(user)
+        db.session.commit()
+        return jsonify({"success": True, "message": f"Counseller {user.full_name} deleted."})
+
+    data = request.get_json() or {}
+    if data.get("full_name"):
+        user.full_name = str(data["full_name"]).strip()
+    if data.get("email"):
+        new_email = str(data["email"]).strip().lower()
+        conflict = User.query.filter(db.func.lower(User.email) == new_email, User.id != user.id).first()
+        if conflict:
+            return jsonify({"detail": "Another user already uses this email/username."}), 400
+        user.email = new_email
+    _apply_optional_counseller_fields(user, data)
+    if data.get("branch"):
+        user.branch = str(data["branch"]).strip()
+    if "is_active" in data:
+        user.is_active = bool(data["is_active"])
+    new_pwd = (data.get("password") or "").strip()
+    if new_pwd:
+        if len(new_pwd) < 3:
+            return jsonify({"detail": "Password must be at least 3 characters."}), 400
+        user.set_password(new_pwd)
+
+    db.session.commit()
+
+    if (new_pwd or data.get("resend_email")) and "@" in user.email:
+        try:
+            from services.email_service import async_send_counseller_credentials
+            async_send_counseller_credentials({
+                "full_name": user.full_name,
+                "email": user.email,
+                "password": new_pwd or "(Your existing password)",
+                "branch": getattr(user, "branch", None) or "ALL",
+                "phone": getattr(user, "phone", None),
+            })
+        except Exception as mail_err:
+            print(f"[Counseller Update Email Notice] {mail_err}")
+
+    return jsonify({
+        "success": True,
+        "message": f"Counseller {user.full_name} updated.",
+        "counseller": _counseller_dict(user),
+    })
+
+
+@cert_admin_bp.route("/api/admin/students/<int:pk>/receipt/", methods=["GET"])
+@cert_admin_bp.route("/api/admin/students/<int:pk>/receipt", methods=["GET"])
+@admin_required
+def admin_student_receipt(pk):
+    internship = resolve_target_internship(pk)
+    if not internship or not internship.student:
+        return jsonify({"detail": "Candidate or internship not found."}), 404
+    if not getattr(internship, "sent_to_admin", False):
+        return jsonify({"detail": "Receipt has not been generated yet. Counseller must send candidate to Admin first."}), 404
+    if not getattr(internship, "receipt_number", None):
+        internship.receipt_number = f"WR-RCP-{date.today().year}-{internship.id:04d}"
+        internship.receipt_generated_at = internship.sent_to_admin_at or datetime.now(timezone.utc)
+        db.session.commit()
+
+    user = internship.student
+    from services.receipt_pdf import render_internship_receipt_pdf
+    from services.filename_utils import build_wingroo_pdf_filename
+
+    pdf_bytes = render_internship_receipt_pdf(internship)
+    fname = build_wingroo_pdf_filename("Payment-Receipt", user.full_name)
+    response = make_response(pdf_bytes)
+    response.headers["Content-Type"] = "application/pdf"
+    response.headers["Content-Disposition"] = f'inline; filename="{fname}"'
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _build_consolidated_report_data():
+    query = (
+        User.query.filter_by(role="STUDENT")
+        .join(StudentProfile, User.profile)
+        .join(Internship, User.internship)
+    )
+
+    search_filter = (request.args.get("search") or "").strip()
+    if search_filter:
+        term = f"%{search_filter}%"
+        query = query.filter(
+            db.or_(
+                User.full_name.ilike(term),
+                User.email.ilike(term),
+                StudentProfile.register_number.ilike(term),
+            )
+        )
+
+    branch_filter = (request.args.get("branch") or "").strip()
+    if branch_filter:
+        query = query.filter(
+            db.or_(StudentProfile.branch == branch_filter, Internship.branch == branch_filter)
+        )
+
+    pm_filter = (request.args.get("payment_method") or "").strip()
+    if pm_filter:
+        query = query.filter(Internship.payment_method == pm_filter)
+
+    start_d = _parse_iso_date(request.args.get("start_date", ""))
+    end_d = _parse_iso_date(request.args.get("end_date", ""))
+    if start_d and end_d:
+        low, high = (start_d, end_d) if start_d <= end_d else (end_d, start_d)
+        query = query.filter(Internship.start_date >= low, Internship.start_date <= high)
+    elif start_d:
+        query = query.filter(Internship.start_date == start_d)
+    elif end_d:
+        query = query.filter(db.or_(Internship.end_date == end_d, Internship.start_date == end_d))
+
+    users = query.order_by(User.created_at.desc()).all()
+
+    branch_map = {}
+    records = []
+    tot_sent = 0
+    tot_approved = 0
+    tot_paid_count = 0
+    tot_cash = 0.0
+    tot_upi = 0.0
+
+    for u in users:
+        p = u.profile
+        i = u.internship
+        br = (getattr(p, "branch", None) or getattr(i, "branch", None) or "100ft").strip() or "100ft"
+        if br not in branch_map:
+            branch_map[br] = {
+                "branch": br,
+                "total_candidates": 0,
+                "sent_to_admin_count": 0,
+                "approved_count": 0,
+                "paid_candidates_count": 0,
+                "cash_count": 0,
+                "upi_count": 0,
+                "cash_amount": 0.0,
+                "upi_amount": 0.0,
+                "total_amount": 0.0,
+            }
+        b_row = branch_map[br]
+        b_row["total_candidates"] += 1
+
+        is_sent = bool(getattr(i, "sent_to_admin", False))
+        is_approved = (i.status in ["APPROVED", "IN_PROGRESS", "COMPLETED", "CERTIFICATE_ISSUED"]) if i else False
+        pm = getattr(i, "payment_method", None) or ""
+        raw_amt = str(getattr(i, "payment_amount", None) or "").replace(",", "").replace("₹", "").replace("Rs.", "").strip()
+        try:
+            amt = float(raw_amt) if raw_amt else 0.0
+        except (TypeError, ValueError):
+            amt = 0.0
+
+        if is_sent:
+            tot_sent += 1
+            b_row["sent_to_admin_count"] += 1
+        if is_approved:
+            tot_approved += 1
+            b_row["approved_count"] += 1
+        if amt > 0:
+            tot_paid_count += 1
+            b_row["paid_candidates_count"] += 1
+            if pm.lower() == "cash":
+                tot_cash += amt
+                b_row["cash_count"] += 1
+                b_row["cash_amount"] += amt
+            elif pm.lower() == "upi":
+                tot_upi += amt
+                b_row["upi_count"] += 1
+                b_row["upi_amount"] += amt
+            b_row["total_amount"] += amt
+
+        records.append({
+            "id": u.id,
+            "full_name": u.full_name,
+            "email": u.email,
+            "register_number": getattr(p, "register_number", "") if p else "",
+            "branch": br,
+            "project_name": i.project_name if i else "",
+            "start_date": i.start_date.isoformat() if (i and i.start_date) else None,
+            "status": i.status if i else "REGISTERED",
+            "payment_method": pm or None,
+            "payment_amount": getattr(i, "payment_amount", None),
+            "sent_to_admin": is_sent,
+            "receipt_number": getattr(i, "receipt_number", None),
+        })
+
+    for b_row in branch_map.values():
+        b_row["cash_amount"] = round(b_row["cash_amount"], 2)
+        b_row["upi_amount"] = round(b_row["upi_amount"], 2)
+        b_row["total_amount"] = round(b_row["total_amount"], 2)
+
+    branch_wise = sorted(branch_map.values(), key=lambda x: x["branch"].lower())
+    summary = {
+        "total_candidates": len(users),
+        "sent_to_admin_count": tot_sent,
+        "approved_count": tot_approved,
+        "paid_candidates_count": tot_paid_count,
+        "cash_amount": round(tot_cash, 2),
+        "upi_amount": round(tot_upi, 2),
+        "total_amount_collected": round(tot_cash + tot_upi, 2),
+    }
+    return {
+        "summary": summary,
+        "branch_wise": branch_wise,
+        "records": records,
+    }
+
+
+@cert_admin_bp.route("/api/admin/reports/consolidated/", methods=["GET"])
+@cert_admin_bp.route("/api/admin/reports/consolidated", methods=["GET"])
+@admin_required
+def admin_consolidated_report():
+    return jsonify(_build_consolidated_report_data())
+
+
+@cert_admin_bp.route("/api/admin/reports/consolidated/export/", methods=["GET"])
+@cert_admin_bp.route("/api/admin/reports/consolidated/export", methods=["GET"])
+@admin_required
+def admin_consolidated_report_export():
+    report_data = _build_consolidated_report_data()
+    fmt = (request.args.get("format") or "csv").strip().lower()
+    today_str = date.today().isoformat()
+
+    if fmt == "pdf":
+        from services.receipt_pdf import render_consolidated_report_pdf
+        parts = []
+        if request.args.get("search"):
+            parts.append(f"Search: {request.args.get('search')}")
+        if request.args.get("branch"):
+            parts.append(f"Branch: {request.args.get('branch')}")
+        if request.args.get("payment_method"):
+            parts.append(f"Method: {request.args.get('payment_method')}")
+        if request.args.get("start_date"):
+            parts.append(f"From: {request.args.get('start_date')}")
+        if request.args.get("end_date"):
+            parts.append(f"To: {request.args.get('end_date')}")
+        scope_lbl = ", ".join(parts) if parts else "All Branches & All Dates"
+
+        pdf_bytes = render_consolidated_report_pdf(report_data, filter_label=scope_lbl)
+        response = make_response(pdf_bytes)
+        response.headers["Content-Type"] = "application/pdf"
+        response.headers["Content-Disposition"] = f'attachment; filename="Wingroo-Consolidated-Report-{today_str}.pdf"'
+        return response
+
+    # CSV export
+    output = io.StringIO()
+    writer = csv.writer(output)
+    s = report_data["summary"]
+    writer.writerow(["WINGROO TECHNOLOGIES - CONSOLIDATED REPORT", today_str])
+    writer.writerow([])
+    writer.writerow(["OVERALL SUMMARY"])
+    writer.writerow(["Total Candidates", "Sent to Admin", "Approved", "Paid Candidates", "Cash Collected (Rs.)", "UPI Collected (Rs.)", "Total Amount Collected (Rs.)"])
+    writer.writerow([s["total_candidates"], s["sent_to_admin_count"], s["approved_count"], s["paid_candidates_count"], s["cash_amount"], s["upi_amount"], s["total_amount_collected"]])
+    writer.writerow([])
+    writer.writerow(["BRANCH-WISE REPORT"])
+    writer.writerow(["Branch", "Total Candidates", "Sent to Admin", "Approved", "Paid Candidates", "Cash Count", "UPI Count", "Cash Amount (Rs.)", "UPI Amount (Rs.)", "Total Amount (Rs.)"])
+    for b in report_data["branch_wise"]:
+        writer.writerow([
+            b["branch"], b["total_candidates"], b["sent_to_admin_count"], b["approved_count"],
+            b["paid_candidates_count"], b["cash_count"], b["upi_count"],
+            b["cash_amount"], b["upi_amount"], b["total_amount"],
+        ])
+    writer.writerow([])
+    writer.writerow(["CANDIDATE PAYMENT DETAILS"])
+    writer.writerow(["Candidate Name", "Register No", "Email", "Branch", "Project", "Start Date", "Status", "Payment Method", "Amount (Rs.)", "Receipt No"])
+    for r in report_data["records"]:
+        writer.writerow([
+            r["full_name"], r["register_number"], r["email"], r["branch"],
+            r["project_name"], r["start_date"] or "", r["status"],
+            r["payment_method"] or "", r["payment_amount"] or "", r["receipt_number"] or "",
+        ])
+
+    response = make_response(output.getvalue())
+    response.headers["Content-Type"] = "text/csv; charset=utf-8"
+    response.headers["Content-Disposition"] = f'attachment; filename="Wingroo-Consolidated-Report-{today_str}.csv"'
+    return response
 
 

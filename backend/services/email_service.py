@@ -797,3 +797,94 @@ def async_send_appointment_letter(candidate_data):
     return thread
 
 
+def send_counseller_credentials_email(counseller_data):
+    """
+    Sends login credentials and assigned branch details to a newly created/updated Counseller.
+    Returns (success: bool, message: str)
+    """
+    cfg = get_email_config()
+    sender_email = cfg["smtp_email"]
+    sender_password = cfg["smtp_password"]
+
+    if not sender_email or not sender_password:
+        logger.warning("[Email Service] SMTP credentials not configured. Skipping counseller credentials email.")
+        return False, "SMTP credentials missing"
+
+    target_email = (counseller_data.get("email") or "").strip()
+    if not target_email or "@" not in target_email:
+        return False, "Invalid counseller email address"
+
+    full_name = counseller_data.get("full_name") or "Counseller"
+    branch = counseller_data.get("branch") or "All Branches"
+    password = counseller_data.get("password") or "(Unchanged)"
+    phone = counseller_data.get("phone") or "Not provided"
+    portal_url = "https://wingrootechnologies.com/internship/counseller-login"
+
+    subject = f"Wingroo Counseller Portal Credentials - {branch} Branch"
+
+    plain_text = (
+        f"Hello {full_name},\n\n"
+        f"Your Wingroo Technologies Counseller account has been configured.\n\n"
+        f"Assigned Branch: {branch}\n"
+        f"Phone: {phone}\n"
+        f"Portal URL: {portal_url}\n"
+        f"Username / Email: {target_email}\n"
+        f"Password: {password}\n\n"
+        f"You can view and manage candidates belonging to the {branch} branch.\n\n"
+        f"Regards,\nWingroo Technologies Admin Team\n"
+    )
+
+    html_content = f"""<!DOCTYPE html>
+<html>
+<body style="font-family: Arial, Helvetica, sans-serif; color: #1e293b; background: #f8fafc; padding: 24px;">
+  <div style="max-width: 580px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 28px;">
+    <h2 style="margin: 0 0 8px 0; color: #1e1b4b;">Wingroo Counseller Portal Access</h2>
+    <p style="margin: 0 0 18px 0; color: #475569; font-size: 14px;">
+      Hello <strong>{full_name}</strong>, your Counseller account has been created/updated by the Administrator.
+    </p>
+    <div style="background: #f1f5f9; border-left: 4px solid #4f46e5; border-radius: 6px; padding: 16px; margin-bottom: 20px; font-size: 14px; line-height: 1.7;">
+      <div><strong>Assigned Branch:</strong> {branch}</div>
+      <div><strong>Phone:</strong> {phone}</div>
+      <div><strong>Username / Email:</strong> {target_email}</div>
+      <div><strong>Password:</strong> <span style="font-family: monospace; font-weight: 700;">{password}</span></div>
+    </div>
+    <a href="{portal_url}" target="_blank" style="display: inline-block; background: #4f46e5; color: #ffffff; padding: 10px 20px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px;">
+      Sign In to Counseller Portal &rarr;
+    </a>
+    <p style="margin: 22px 0 0 0; font-size: 12px; color: #64748b;">
+      Note: Your dashboard shows candidates assigned to your branch ({branch}).
+    </p>
+  </div>
+</body>
+</html>"""
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"] = f"Wingroo Technologies <{sender_email}>"
+    msg["To"] = target_email
+    msg["Reply-To"] = "hr@wingrootechnologies.com"
+    msg.attach(MIMEText(plain_text, "plain", "utf-8"))
+    msg.attach(MIMEText(html_content, "html", "utf-8"))
+
+    try:
+        server = create_smtp_connection(cfg["smtp_server"], cfg["smtp_port"], sender_email, sender_password)
+        server.sendmail(sender_email, [target_email], msg.as_string())
+        server.quit()
+        logger.info(f"[Email Service Success] Counseller credentials sent to {target_email}")
+        return True, "Credentials email delivered."
+    except Exception as e:
+        logger.error(f"[Email Service Error] Failed sending counseller credentials to {target_email}: {e}")
+        return False, str(e)
+
+
+def async_send_counseller_credentials(counseller_data):
+    thread = threading.Thread(
+        target=send_counseller_credentials_email,
+        args=(dict(counseller_data),),
+        daemon=True,
+        name=f"CounsellerCreds-{counseller_data.get('email', 'unknown')}"
+    )
+    thread.start()
+    return thread
+
+

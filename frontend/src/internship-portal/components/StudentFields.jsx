@@ -48,61 +48,79 @@ function getBranchOptions(currentVal) {
   return [[currentVal, currentVal], ...BRANCH_OPTIONS];
 }
 
-function EditableProjectSelect({ value, onChange, options }) {
+function EditableComboSelect({
+  name,
+  value,
+  onChange,
+  options,
+  placeholder = "Type or select an option",
+  headerLabel = "Suggested Options",
+  maxLength = 150,
+}) {
   const [isOpen, setIsOpen] = useState(false);
+  const [isFiltering, setIsFiltering] = useState(false);
   const containerRef = useRef(null);
 
   useEffect(() => {
     function handleClickOutside(e) {
       if (containerRef.current && !containerRef.current.contains(e.target)) {
         setIsOpen(false);
+        setIsFiltering(false);
       }
     }
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const filtered = options.filter(
-    ([val, label]) =>
-      !value ||
-      val.toLowerCase().includes(value.toLowerCase()) ||
-      label.toLowerCase().includes(value.toLowerCase())
-  );
+  const filtered =
+    isFiltering && value
+      ? options.filter(
+          ([val, label]) =>
+            val.toLowerCase().includes(value.toLowerCase()) ||
+            label.toLowerCase().includes(value.toLowerCase())
+        )
+      : options;
 
   return (
     <div ref={containerRef} className="position-relative w-100">
       <div className="position-relative d-flex align-items-center">
         <input
-          id="field-project_name"
-          name="project_name"
+          id={`field-${name}`}
+          name={name}
           type="text"
           className="form-control"
-          placeholder="Type or select project name"
+          placeholder={placeholder}
           value={value || ""}
           onChange={(e) => {
             onChange(e);
+            setIsFiltering(true);
             setIsOpen(true);
           }}
-          onFocus={() => setIsOpen(true)}
+          onFocus={() => {
+            setIsFiltering(false);
+            setIsOpen(true);
+          }}
           required
-          maxLength={150}
+          maxLength={maxLength}
           autoComplete="off"
           style={{ paddingRight: "38px" }}
         />
         <div
           role="button"
           tabIndex={0}
-          aria-label="Toggle project options"
+          aria-label={`Toggle ${name} options`}
           className="position-absolute end-0 top-0 bottom-0 d-flex align-items-center px-3 text-secondary"
           style={{ cursor: "pointer", zIndex: 5 }}
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
+            setIsFiltering(false);
             setIsOpen((prev) => !prev);
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
+              setIsFiltering(false);
               setIsOpen((prev) => !prev);
             }
           }}
@@ -127,7 +145,7 @@ function EditableProjectSelect({ value, onChange, options }) {
           }}
         >
           <li className="dropdown-header small text-uppercase text-secondary fw-bold px-3 py-1">
-            Standard Project Domains
+            {headerLabel}
           </li>
           {filtered.length > 0 ? (
             filtered.map(([val, label]) => {
@@ -140,7 +158,8 @@ function EditableProjectSelect({ value, onChange, options }) {
                       isSelected ? "active fw-semibold" : ""
                     }`}
                     onClick={() => {
-                      onChange({ target: { name: "project_name", value: val } });
+                      onChange({ target: { name, value: val } });
+                      setIsFiltering(false);
                       setIsOpen(false);
                     }}
                   >
@@ -152,9 +171,16 @@ function EditableProjectSelect({ value, onChange, options }) {
             })
           ) : (
             <li>
-              <div className="dropdown-item px-3 py-2 small text-muted fst-italic">
-                Custom Domain: "{value}"
-              </div>
+              <button
+                type="button"
+                className="dropdown-item px-3 py-2 small text-primary fst-italic"
+                onClick={() => {
+                  setIsFiltering(false);
+                  setIsOpen(false);
+                }}
+              >
+                Use custom value: &ldquo;{value}&rdquo;
+              </button>
             </li>
           )}
         </ul>
@@ -507,7 +533,23 @@ export default function StudentFields({ values, onChange, account = false, isEdi
           </h2>
           <div className="row g-3">
             {fields.map(([name, label, type, maxLength, placeholder]) => {
-              const isProject = name === "project_name";
+              const comboConfig = {
+                project_name: {
+                  options: getProjectOptions(values[name]),
+                  placeholder: "Type or select project / domain",
+                  headerLabel: "Standard Project Domains",
+                },
+                duration: {
+                  options: getDurationOptions(values[name]),
+                  placeholder: "Type or select duration",
+                  headerLabel: "Program Durations",
+                },
+                branch: {
+                  options: getBranchOptions(values[name]),
+                  placeholder: "Type or select branch / location",
+                  headerLabel: "Branch Locations",
+                },
+              }[name];
 
               return (
                 <div key={name} className="col-12 col-md-6">
@@ -516,11 +558,15 @@ export default function StudentFields({ values, onChange, account = false, isEdi
                       {label} *
                     </label>
 
-                    {isProject && isEdit ? (
-                      <EditableProjectSelect
+                    {comboConfig ? (
+                      <EditableComboSelect
+                        name={name}
                         value={values[name]}
                         onChange={onChange}
-                        options={PROJECT_OPTIONS}
+                        options={comboConfig.options}
+                        placeholder={comboConfig.placeholder}
+                        headerLabel={comboConfig.headerLabel}
+                        maxLength={maxLength || 150}
                       />
                     ) : type === "select" ? (
                       <select

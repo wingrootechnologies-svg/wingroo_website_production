@@ -109,7 +109,18 @@ def create_app():
         try:
             db.create_all()
             with db.engine.connect() as conn:
-                for col_def in ["active_session_id VARCHAR(100) DEFAULT NULL", "active_session_time DATETIME DEFAULT NULL"]:
+                for col_def in [
+                    "active_session_id VARCHAR(100) DEFAULT NULL",
+                    "active_session_time DATETIME DEFAULT NULL",
+                    "phone VARCHAR(20) DEFAULT NULL",
+                    "branch VARCHAR(50) DEFAULT NULL",
+                    "dob VARCHAR(20) DEFAULT NULL",
+                    "gender VARCHAR(20) DEFAULT NULL",
+                    "designation VARCHAR(100) DEFAULT NULL",
+                    "qualification VARCHAR(120) DEFAULT NULL",
+                    "joining_date VARCHAR(20) DEFAULT NULL",
+                    "address VARCHAR(255) DEFAULT NULL",
+                ]:
                     try:
                         conn.execute(db.text(f"ALTER TABLE accounts_user ADD COLUMN {col_def}"))
                         conn.commit()
@@ -137,6 +148,45 @@ def create_app():
                         conn.commit()
                     except Exception:
                         pass
+                for col_sql in [
+                    "payment_method VARCHAR(20) DEFAULT NULL",
+                    "payment_amount VARCHAR(40) DEFAULT NULL",
+                    "sent_to_admin BOOLEAN DEFAULT 0",
+                    "sent_to_admin_at DATETIME DEFAULT NULL",
+                    "receipt_number VARCHAR(40) DEFAULT NULL",
+                    "receipt_generated_at DATETIME DEFAULT NULL",
+                    "counseller_name VARCHAR(120) DEFAULT NULL",
+                ]:
+                    try:
+                        conn.execute(db.text(f"ALTER TABLE internships_internship ADD COLUMN {col_sql}"))
+                        conn.commit()
+                    except Exception:
+                        pass
+                try:
+                    conn.execute(db.text("UPDATE internships_internship SET sent_to_admin = 0 WHERE sent_to_admin IS NULL"))
+                    conn.execute(db.text("UPDATE internships_internship SET status = 'IN_PROGRESS' WHERE status IN ('APPROVED', 'COMPLETED') AND id NOT IN (SELECT internship_id FROM certificates_certificate)"))
+                    conn.execute(db.text("UPDATE internships_internship SET status = 'CERTIFICATE_ISSUED' WHERE id IN (SELECT internship_id FROM certificates_certificate) AND status != 'CERTIFICATE_ISSUED'"))
+                    conn.commit()
+                except Exception:
+                    pass
+            # Backfill missing receipt numbers for existing sent_to_admin records
+            try:
+                from models import Internship
+                from datetime import date, datetime, timezone
+                missing_rcps = Internship.query.filter(
+                    Internship.sent_to_admin == True,
+                    db.or_(Internship.receipt_number.is_(None), Internship.receipt_number == ""),
+                ).all()
+                if missing_rcps:
+                    yr = date.today().year
+                    now_utc = datetime.now(timezone.utc)
+                    for intr in missing_rcps:
+                        intr.receipt_number = f"WR-RCP-{yr}-{intr.id:04d}"
+                        if not intr.receipt_generated_at:
+                            intr.receipt_generated_at = intr.sent_to_admin_at or now_utc
+                    db.session.commit()
+            except Exception:
+                db.session.rollback()
             # Ensure default administrator exists
             admin_user = User.query.filter_by(role='ADMIN').first()
             if not admin_user:

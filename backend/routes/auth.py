@@ -383,7 +383,7 @@ def login():
     # STRICT SINGLE LOGIN RESTRICTION (Only 1 member can be logged in at a time)
     force_login = data.get("force_login", False) or data.get("force_signout", False)
 
-    if user.role != "ADMIN" and getattr(user, "active_session_id", None) and not force_login:
+    if user.role not in ("ADMIN", "COUNSELLER") and getattr(user, "active_session_id", None) and not force_login:
         import datetime
         now = datetime.datetime.now(datetime.timezone.utc)
         session_time = getattr(user, "active_session_time", None)
@@ -438,7 +438,8 @@ def login():
             "full_name": user.full_name,
             "email": user.email,
             "role": user.role,
-            "phone": user_phone,
+            "phone": getattr(user, "phone", None) or user_phone,
+            "branch": getattr(user, "branch", None),
             "college": user_college,
             "candidate_type": user_cand_type,
             "candidate_type_display": user_cand_display,
@@ -455,6 +456,8 @@ def me():
         "full_name": u.full_name,
         "email": u.email,
         "role": u.role,
+        "phone": getattr(u, "phone", None),
+        "branch": getattr(u, "branch", None),
     }), 200
 
 

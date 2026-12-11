@@ -152,6 +152,16 @@ def student_required(f):
     return decorated
 
 
+def counseller_required(f):
+    @wraps(f)
+    @jwt_required
+    def decorated(*args, **kwargs):
+        if g.current_user.role not in ("COUNSELLER", "ADMIN"):
+            return jsonify({"detail": "Counseller access required."}), 403
+        return f(*args, **kwargs)
+    return decorated
+
+
 def certificate_data(cert):
     if not cert:
         return None
@@ -273,6 +283,15 @@ def student_data(user, request_host_url="http://127.0.0.1:5000"):
     ensure_student_records(user)
     p = user.profile
     i = user.internship
+    if i and getattr(i, "sent_to_admin", False) and not getattr(i, "receipt_number", None):
+        try:
+            today_yr = datetime.date.today().year
+            i.receipt_number = f"WR-RCP-{today_yr}-{i.id:04d}"
+            if not getattr(i, "receipt_generated_at", None):
+                i.receipt_generated_at = getattr(i, "sent_to_admin_at", None) or datetime.datetime.now(datetime.timezone.utc)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
 
     def format_media_url(file_path):
         if not file_path:
@@ -325,7 +344,17 @@ def student_data(user, request_host_url="http://127.0.0.1:5000"):
         "project_name": getattr(i, "project_name", "") if i else "",
         "start_date": i.start_date.isoformat() if (i and i.start_date) else None,
         "end_date": i.end_date.isoformat() if (i and i.end_date) else None,
-        "status": getattr(i, "status", "REGISTERED") if i else "REGISTERED",
+        "status": {
+            "APPROVED": "IN_PROGRESS",
+            "COMPLETED": "CERTIFICATE_ISSUED",
+        }.get(getattr(i, "status", "REGISTERED"), getattr(i, "status", "REGISTERED")) if i else "REGISTERED",
+        "payment_method": getattr(i, "payment_method", None) if i else None,
+        "payment_amount": getattr(i, "payment_amount", None) if i else None,
+        "sent_to_admin": bool(getattr(i, "sent_to_admin", False)) if i else False,
+        "sent_to_admin_at": i.sent_to_admin_at.isoformat() if (i and getattr(i, "sent_to_admin_at", None)) else None,
+        "receipt_number": getattr(i, "receipt_number", None) if i else None,
+        "receipt_generated_at": i.receipt_generated_at.isoformat() if (i and getattr(i, "receipt_generated_at", None)) else None,
+        "counseller_name": getattr(i, "counseller_name", None) if i else None,
         "completed_at": i.completed_at.isoformat() if (i and i.completed_at) else None,
         "duration_days": duration,
         "certificate": certificate_data(i.certificate) if (i and i.certificate) else None,

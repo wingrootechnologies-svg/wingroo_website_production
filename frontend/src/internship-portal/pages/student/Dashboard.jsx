@@ -27,6 +27,49 @@ export default function StudentDashboard() {
   const [viewDoc, setViewDoc] = useState(null);
   const [idImgError, setIdImgError] = useState(false);
   const [loadingLetter, setLoadingLetter] = useState(false);
+  const [loadingReceipt, setLoadingReceipt] = useState(false);
+
+  async function fetchReceiptBlob() {
+    const res = await api.get("/student/receipt/", {
+      responseType: "blob",
+    });
+    return new Blob([res.data], { type: "application/pdf" });
+  }
+
+  async function handleOpenReceipt() {
+    setLoadingReceipt(true);
+    setError("");
+    try {
+      const blob = await fetchReceiptBlob();
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      setError(await errorText(err));
+    } finally {
+      setLoadingReceipt(false);
+    }
+  }
+
+  async function handleDownloadReceipt() {
+    setLoadingReceipt(true);
+    setError("");
+    try {
+      const blob = await fetchReceiptBlob();
+      const url = URL.createObjectURL(blob);
+      const rawName = data?.full_name || "Candidate";
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = buildWingrooPdfFilename("Payment-Receipt", rawName);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 15000);
+    } catch (err) {
+      setError(await errorText(err));
+    } finally {
+      setLoadingReceipt(false);
+    }
+  }
 
   async function fetchAppointmentLetterBlob() {
     const res = await api.get("/student/appointment-letter/", {
@@ -552,6 +595,80 @@ export default function StudentDashboard() {
                 <button className="btn btn-secondary rounded-pill py-2 w-100" disabled>
                   <i className="bi bi-lock-fill me-1"></i> Available After Approval
                 </button>
+              )}
+            </section>
+
+            {/* PAYMENT RECEIPT CARD */}
+            <section className="card p-4 shadow-sm border-0 rounded-4">
+              <div className="d-flex justify-content-between align-items-start mb-2">
+                <div
+                  className="bg-success-subtle text-success rounded-circle d-flex align-items-center justify-content-center"
+                  style={{ width: "44px", height: "44px", fontSize: "1.25rem" }}
+                >
+                  <i className="bi bi-receipt"></i>
+                </div>
+                {["APPROVED", "IN_PROGRESS", "COMPLETED", "CERTIFICATE_ISSUED"].includes(data.status) && data.receipt_number ? (
+                  <span className="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 rounded-pill fw-semibold">
+                    <i className="bi bi-check2-circle me-1"></i>Paid &amp; Approved
+                  </span>
+                ) : (
+                  <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-3 py-2 rounded-pill fw-semibold">
+                    <i className="bi bi-lock-fill me-1"></i>Locked
+                  </span>
+                )}
+              </div>
+              <h2 className="h5 fw-bold mt-2 mb-1">Payment Receipt</h2>
+              {["APPROVED", "IN_PROGRESS", "COMPLETED", "CERTIFICATE_ISSUED"].includes(data.status) && data.receipt_number ? (
+                <>
+                  <p className="text-secondary small mb-3">
+                    Your official payment receipt is ready to view and download.
+                  </p>
+                  <div className="bg-light rounded-3 p-3 mb-3 border small">
+                    <div className="d-flex justify-content-between mb-1">
+                      <span className="text-secondary">Receipt No:</span>
+                      <strong className="text-dark">{data.receipt_number}</strong>
+                    </div>
+                    <div className="d-flex justify-content-between mb-1">
+                      <span className="text-secondary">Method:</span>
+                      <strong className="text-dark">{data.payment_method || "Recorded"}</strong>
+                    </div>
+                    <div className="d-flex justify-content-between">
+                      <span className="text-secondary">Amount Paid:</span>
+                      <strong className="text-success">
+                        {data.payment_amount === "Not needed" ? "Not needed" : `₹${data.payment_amount || "0"}`}
+                      </strong>
+                    </div>
+                  </div>
+                  <div className="d-flex flex-column gap-2 mt-auto">
+                    <button
+                      type="button"
+                      className="btn btn-success rounded-pill py-2 fw-semibold d-flex align-items-center justify-content-center gap-2"
+                      onClick={handleOpenReceipt}
+                      disabled={loadingReceipt}
+                    >
+                      <i className="bi bi-file-earmark-pdf-fill"></i>
+                      <span>{loadingReceipt ? "Loading Receipt…" : "View Payment Receipt (PDF)"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline-success rounded-pill py-2 fw-semibold d-flex align-items-center justify-content-center gap-2"
+                      onClick={handleDownloadReceipt}
+                      disabled={loadingReceipt}
+                    >
+                      <i className="bi bi-download"></i>
+                      <span>Download Receipt</span>
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-secondary small mb-3">
+                    Your official payment receipt will unlock here once your registration and payment are approved by Admin.
+                  </p>
+                  <button className="btn btn-secondary rounded-pill py-2 w-100 mt-auto" disabled>
+                    <i className="bi bi-lock-fill me-1"></i> Available After Admin Approval
+                  </button>
+                </>
               )}
             </section>
 

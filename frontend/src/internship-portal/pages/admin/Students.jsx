@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api, errorText, pdfBlob } from "../../services/api";
 import {
   Loading,
@@ -10,10 +10,30 @@ import {
   dateLabel,
 } from "../../components/Common";
 import { PROJECT_OPTIONS, BRANCH_OPTIONS, DURATION_OPTIONS } from "../../components/StudentFields";
+
+const FILTER_KEYS = [
+  "search",
+  "project_name",
+  "branch",
+  "status",
+  "duration",
+  "candidate_type",
+  "start_date",
+  "end_date",
+];
+
+function readFiltersFromParams(searchParams) {
+  const next = {};
+  for (const key of FILTER_KEYS) {
+    const val = searchParams.get(key);
+    if (val) next[key] = val;
+  }
+  return next;
+}
+
 export default function Students() {
-  const [filters, setFilters] = useState({}),
-    [query, setQuery] = useState({}),
-    [page, setPage] = useState(1),
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [filters, setFilters] = useState(() => readFiltersFromParams(searchParams)),
     [data, setData] = useState(null),
     [error, setError] = useState(""),
     [successMsg, setSuccessMsg] = useState(""),
@@ -21,6 +41,24 @@ export default function Students() {
     [deleteTarget, setDeleteTarget] = useState(null);
   const location = useLocation();
   const prefix = location.pathname.startsWith("/internship") ? "/internship" : "";
+  const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+  const paramsKey = searchParams.toString();
+
+  function applyQuery(nextFilters, nextPage = 1) {
+    const params = new URLSearchParams();
+    for (const key of FILTER_KEYS) {
+      const val = (nextFilters[key] || "").trim();
+      if (val) params.set(key, val);
+    }
+    if (nextPage > 1) params.set("page", String(nextPage));
+    setSearchParams(params);
+  }
+
+  function updateImmediateFilter(key, value) {
+    const next = { ...filters, [key]: value };
+    setFilters(next);
+    applyQuery(next, 1);
+  }
 
   async function handleApprove(studentId) {
     if (!studentId) return;
@@ -36,7 +74,7 @@ export default function Students() {
           ...prev,
           results: prev.results.map((cand) =>
             cand.id === studentId
-              ? { ...cand, ...(res.data?.student || {}), status: "APPROVED" }
+              ? { ...cand, ...(res.data?.student || {}), status: res.data?.student?.status || "IN_PROGRESS" }
               : cand
           ),
         };
@@ -102,6 +140,18 @@ export default function Students() {
     }
   }
 
+  async function handleViewReceipt(studentId) {
+    if (!studentId) return;
+    setError("");
+    try {
+      const blob = await pdfBlob(`/admin/students/${studentId}/receipt/`);
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank");
+    } catch (e) {
+      setError(await errorText(e));
+    }
+  }
+
   async function handleDeleteCandidate(student) {
     if (!student?.id) return;
     setError("");
@@ -113,13 +163,17 @@ export default function Students() {
       setDeleteTarget(null);
       setSuccessMsg(`Candidate "${student.full_name}" deleted.`);
       if (moveToPrevPage) {
-        setPage((p) => Math.max(1, p - 1));
+        applyQuery(filters, Math.max(1, page - 1));
       } else {
         setData((prev) =>
           prev
             ? {
                 ...prev,
                 count: Math.max(0, (prev.count || 0) - 1),
+                total_candidates:
+                  typeof prev.total_candidates === "number"
+                    ? Math.max(0, prev.total_candidates - 1)
+                    : prev.total_candidates,
                 results: prev.results.filter((cand) => cand.id !== student.id),
               }
             : prev
@@ -134,10 +188,18 @@ export default function Students() {
 
   useEffect(() => {
     let live = true;
+    const currentFilters = readFiltersFromParams(searchParams);
+    setFilters(currentFilters);
+    try {
+      sessionStorage.setItem(
+        "wingroo_admin_students_search",
+        paramsKey ? `?${paramsKey}` : ""
+      );
+    } catch {}
     setData(null);
     setError("");
     api
-      .get("/admin/students/", { params: { ...query, page } })
+      .get("/admin/students/", { params: { ...currentFilters, page } })
       .then((r) => {
         if (live) setData(r.data);
       })
@@ -148,23 +210,39 @@ export default function Students() {
     return () => {
       live = false;
     };
-  }, [query, page]);
+  }, [paramsKey, page]);
   return (
     <>
-      <div className="eyebrow">MANAGEMENT</div>
-      <h1 className="mt-2">
-        {location.pathname.endsWith("internships") ? "Internships" : "Candidates"}
-      </h1>
-      <p className="text-secondary">
-        Review details and guide each internship through approval.
-      </p>
+      <div className="d-flex justify-content-between align-items-end flex-wrap gap-3 mb-3">
+        <div>
+          <div className="eyebrow">MANAGEMENT</div>
+          <h1 className="mt-2 mb-1">
+            {location.pathname.endsWith("internships") ? "Internships" : "Candidates"}
+          </h1>
+          <p className="text-secondary mb-0">
+            Review details and guide each internship through approval.
+          </p>
+        </div>
+        {data && (
+          <div className="d-flex align-items-center gap-2 flex-wrap">
+            <div className="bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-2 fw-semibold">
+              <i className="bi bi-people-fill me-2" aria-hidden="true"></i>
+              Total Candidates: {data.total_candidates ?? data.count}
+            </div>
+            {data.total_candidates != null && data.count !== data.total_candidates && (
+              <div className="bg-light text-dark border rounded-pill px-3 py-2 fw-semibold">
+                Filtered: {data.count}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
       <section className="card p-4">
         <form
           className="row g-3 mb-4"
           onSubmit={(e) => {
             e.preventDefault();
-            setPage(1);
-            setQuery({ ...filters });
+            applyQuery(filters, 1);
           }}
         >
           <div className="col-lg-3">
@@ -190,7 +268,7 @@ export default function Students() {
               className="form-select"
               value={filters.project_name || ""}
               onChange={(e) =>
-                setFilters({ ...filters, project_name: e.target.value })
+                updateImmediateFilter("project_name", e.target.value)
               }
             >
               <option value="">All projects</option>
@@ -210,7 +288,7 @@ export default function Students() {
               className="form-select"
               value={filters.branch || ""}
               onChange={(e) =>
-                setFilters({ ...filters, branch: e.target.value })
+                updateImmediateFilter("branch", e.target.value)
               }
             >
               <option value="">All branches</option>
@@ -230,14 +308,13 @@ export default function Students() {
               className="form-select"
               value={filters.status || ""}
               onChange={(e) =>
-                setFilters({ ...filters, status: e.target.value })
+                updateImmediateFilter("status", e.target.value)
               }
             >
               <option value="">All statuses</option>
               {[
                 "REGISTERED",
                 "IN_PROGRESS",
-                "COMPLETED",
                 "CERTIFICATE_ISSUED",
               ].map((s) => (
                 <option key={s}>{s}</option>
@@ -253,7 +330,7 @@ export default function Students() {
               className="form-select"
               value={filters.duration || ""}
               onChange={(e) =>
-                setFilters({ ...filters, duration: e.target.value })
+                updateImmediateFilter("duration", e.target.value)
               }
             >
               <option value="">All Durations</option>
@@ -273,7 +350,7 @@ export default function Students() {
               className="form-select"
               value={filters.candidate_type || ""}
               onChange={(e) =>
-                setFilters({ ...filters, candidate_type: e.target.value })
+                updateImmediateFilter("candidate_type", e.target.value)
               }
             >
               <option value="">All Candidate Types</option>
@@ -282,19 +359,20 @@ export default function Students() {
               <option value="COLLEGE_COMPLETED">College Completed Candidate Intern</option>
             </select>
           </div>
-          {["start_date", "end_date"].map((key) => (
+          {[
+            ["start_date", "Start / From Date"],
+            ["end_date", "End / To Date"],
+          ].map(([key, label]) => (
             <div className="col-md-4" key={key}>
               <label className="form-label" htmlFor={key}>
-                {key.replace("_", " ")}
+                {label}
               </label>
               <input
                 id={key}
                 type="date"
                 className="form-control"
                 value={filters[key] || ""}
-                onChange={(e) =>
-                  setFilters({ ...filters, [key]: e.target.value })
-                }
+                onChange={(e) => updateImmediateFilter(key, e.target.value)}
               />
             </div>
           ))}
@@ -305,8 +383,7 @@ export default function Students() {
               className="btn btn-light"
               onClick={() => {
                 setFilters({});
-                setQuery({});
-                setPage(1);
+                setSearchParams({});
               }}
             >
               Clear
@@ -332,6 +409,7 @@ export default function Students() {
                         "Dates",
                         "Status & Approval",
                         "Certificate",
+                        "Receipt",
                         "Actions",
                       ].map((h) => (
                         <th key={h}>{h}</th>
@@ -384,20 +462,40 @@ export default function Students() {
                               <span className="badge text-bg-warning text-dark mb-1 d-inline-flex align-items-center gap-1" style={{ width: "fit-content", fontSize: "0.75rem" }}>
                                 <i className="bi bi-clock-history"></i> Pending Approval
                               </span>
+                              {s.sent_to_admin ? (
+                                (s.payment_method || s.payment_amount) && (
+                                  <small className="text-success fw-semibold d-block" style={{ fontSize: "0.72rem" }}>
+                                    <i className="bi bi-cash-coin me-1"></i>
+                                    {s.payment_method || "Paid"}{s.payment_amount ? (s.payment_amount === "Not needed" ? " · Not needed" : ` · ₹${s.payment_amount}`) : ""}
+                                  </small>
+                                )
+                              ) : (
+                                <small className="text-secondary fw-semibold d-block" style={{ fontSize: "0.72rem" }}>
+                                  <i className="bi bi-lock-fill me-1 text-warning"></i>Locked (Awaiting Counseller)
+                                </small>
+                              )}
                               <div className="d-flex gap-1">
                                 <button
                                   type="button"
-                                  className="btn btn-sm btn-success px-2 py-1 d-flex align-items-center gap-1 shadow-sm"
-                                  title="Approve candidate and send official appointment letter"
+                                  className={`btn btn-sm ${s.sent_to_admin ? "btn-success shadow-sm" : "btn-secondary"} px-2 py-1 d-flex align-items-center gap-1`}
+                                  title={
+                                    s.sent_to_admin
+                                      ? "Approve candidate and send official appointment letter"
+                                      : "Locked: Counseller must enter payment details and send to Admin first"
+                                  }
                                   onClick={() => handleApprove(s.id)}
-                                  disabled={actionBusy[s.id]}
+                                  disabled={actionBusy[s.id] || !s.sent_to_admin}
                                   style={{ fontSize: "0.78rem" }}
                                 >
                                   {actionBusy[s.id] ? (
                                     <span className="spinner-border spinner-border-sm" />
-                                  ) : (
+                                  ) : s.sent_to_admin ? (
                                     <>
                                       <i className="bi bi-check-circle-fill"></i> Approve
+                                    </>
+                                  ) : (
+                                    <>
+                                      <i className="bi bi-lock-fill"></i> Approve
                                     </>
                                   )}
                                 </button>
@@ -453,12 +551,17 @@ export default function Students() {
                               </span>
                               <button
                                 type="button"
-                                className="btn btn-outline-success d-inline-flex align-items-center gap-1"
+                                className={`btn ${s.sent_to_admin ? "btn-outline-success" : "btn-outline-secondary"} d-inline-flex align-items-center gap-1`}
                                 style={{ fontSize: "0.72rem", padding: "2px 6px", width: "fit-content" }}
-                                title="Re-approve candidate and send appointment letter"
+                                title={
+                                  s.sent_to_admin
+                                    ? "Re-approve candidate and send appointment letter"
+                                    : "Locked: Counseller must send candidate to Admin first"
+                                }
                                 onClick={() => handleApprove(s.id)}
-                                disabled={actionBusy[s.id]}
+                                disabled={actionBusy[s.id] || !s.sent_to_admin}
                               >
+                                {!s.sent_to_admin && <i className="bi bi-lock-fill"></i>}
                                 Approve Now
                               </button>
                             </div>
@@ -470,10 +573,32 @@ export default function Students() {
                           <Status value={s.certificate?.status} />
                         </td>
                         <td>
+                          {s.sent_to_admin && s.receipt_number ? (
+                            <div className="d-flex flex-column gap-1">
+                              <small className="fw-semibold text-dark text-nowrap" style={{ fontSize: "0.75rem" }}>
+                                {s.receipt_number}
+                              </small>
+                              <button
+                                type="button"
+                                className="btn btn-outline-success btn-sm text-nowrap d-inline-flex align-items-center gap-1"
+                                style={{ fontSize: "0.72rem", padding: "2px 7px", width: "fit-content" }}
+                                onClick={() => handleViewReceipt(s.id)}
+                              >
+                                <i className="bi bi-receipt"></i> View Receipt
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="badge text-bg-light text-secondary border" style={{ fontSize: "0.72rem" }}>
+                              Not generated
+                            </span>
+                          )}
+                        </td>
+                        <td>
                           <div className="d-flex gap-2 align-items-center">
                             <Link
                               className="btn btn-sm btn-outline-primary text-nowrap"
                               to={`${prefix}/admin/students/${s.id}`}
+                              state={{ backSearch: location.search }}
                             >
                               View / Review
                             </Link>
@@ -493,11 +618,19 @@ export default function Students() {
                 </table>
                 {!data.results.length && (
                   <p className="text-center py-4 text-secondary">
-                    No candidates match these filters.
+                    {searchParams.get("start_date") || searchParams.get("end_date")
+                      ? "No data matches this date."
+                      : "No candidates match these filters."}
                   </p>
                 )}
               </div>
-              <Pagination page={page} count={data.count} onChange={setPage} />
+              <Pagination
+                page={page}
+                count={data.count}
+                showingCount={data.results.length}
+                itemLabel="candidates"
+                onChange={(nextPage) => applyQuery(filters, nextPage)}
+              />
             </>
           )
         )}

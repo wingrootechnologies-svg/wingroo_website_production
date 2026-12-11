@@ -152,3 +152,33 @@ def appointment_letter():
     except Exception as e:
         return jsonify({"detail": f"Failed to generate appointment letter PDF: {str(e)}"}), 500
 
+
+@student_bp.route("/api/student/receipt/", methods=["GET"])
+@student_bp.route("/api/student/receipt", methods=["GET"])
+@student_required
+def my_receipt():
+    user = g.current_user
+    internship = user.internship
+    if not internship or internship.status not in ["APPROVED", "IN_PROGRESS", "COMPLETED", "CERTIFICATE_ISSUED"]:
+        return jsonify({
+            "detail": "Payment receipt is not available yet. It will unlock once your registration is approved by Admin."
+        }), 403
+    if not getattr(internship, "sent_to_admin", False) and not getattr(internship, "receipt_number", None):
+        return jsonify({"detail": "No payment receipt has been issued for this internship yet."}), 404
+    if not getattr(internship, "receipt_number", None):
+        from datetime import datetime, timezone
+        internship.receipt_number = f"WR-RCP-{date.today().year}-{internship.id:04d}"
+        internship.receipt_generated_at = internship.sent_to_admin_at or datetime.now(timezone.utc)
+        db.session.commit()
+
+    from services.receipt_pdf import render_internship_receipt_pdf
+    from services.filename_utils import build_wingroo_pdf_filename
+
+    pdf_bytes = render_internship_receipt_pdf(internship)
+    fname = build_wingroo_pdf_filename("Payment-Receipt", user.full_name)
+    response = make_response(pdf_bytes)
+    response.headers["Content-Type"] = "application/pdf"
+    response.headers["Content-Disposition"] = f'inline; filename="{fname}"'
+    response.headers["Cache-Control"] = "no-store"
+    return response
+

@@ -54,6 +54,29 @@ class BackendQATestCase(unittest.TestCase):
         cls._lead_email_patcher.stop()
         cls._sheet_patcher.stop()
 
+    def _create_and_login_counseller(self, email="qa_counseller@wingrootech.com", password="qa_pass_123", branch="ALL"):
+        with self.app.app_context():
+            u = User.query.filter(db.func.lower(User.email) == email.lower()).first()
+            if u:
+                db.session.delete(u)
+                db.session.commit()
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        from unittest.mock import patch
+        with patch("services.email_service.async_send_counseller_credentials"):
+            cr = self.client.post("/api/admin/counsellors/", json={
+                "full_name": "QA Counseller",
+                "email": email,
+                "phone": "9000011111",
+                "branch": branch,
+                "password": password,
+            }, headers=admin_headers)
+        self.assertEqual(cr.status_code, 201)
+        c_id = cr.get_json()["counseller"]["id"]
+        c_login = self.client.post("/api/auth/login/", json={"email": email, "password": password})
+        self.assertEqual(c_login.status_code, 200)
+        login_json = c_login.get_json()
+        return c_id, {"Authorization": f"Bearer {login_json['access']}"}, login_json
+
     def test_01_health_check(self):
         """QA Test: /api/health must return 200 and healthy status"""
         response = self.client.get("/api/health")
@@ -240,9 +263,22 @@ class BackendQATestCase(unittest.TestCase):
         appt_before = self.client.get("/api/student/appointment-letter/", headers=headers)
         self.assertEqual(appt_before.status_code, 403)
 
-        # Admin approve
+        # Admin approve locked until Counseller sends to Admin
         user_id = prof_data["id"]
         admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        locked_res = self.client.post(f"/api/admin/students/{user_id}/approve/", headers=admin_headers)
+        self.assertEqual(locked_res.status_code, 403)
+
+        # Admin-created Counseller login & send to Admin unlocks candidate
+        c_id, c_headers, _ = self._create_and_login_counseller("t14_c@wingrootech.com")
+        send_res = self.client.post(
+            f"/api/counseller/students/{user_id}/send-to-admin/",
+            json={"payment_method": "UPI", "payment_amount": "5000"},
+            headers=c_headers,
+        )
+        self.assertEqual(send_res.status_code, 200)
+
+        # Admin approve succeeds once unlocked
         appr_res = self.client.post(f"/api/admin/students/{user_id}/approve/", headers=admin_headers)
         self.assertEqual(appr_res.status_code, 200)
 
@@ -253,10 +289,11 @@ class BackendQATestCase(unittest.TestCase):
 
         # Cleanup
         with self.app.app_context():
-            u = db.session.get(User, user_id) if hasattr(db.session, "get") else User.query.get(user_id)
-            if u:
-                db.session.delete(u)
-                db.session.commit()
+            for uid in (user_id, c_id):
+                u = db.session.get(User, uid) if hasattr(db.session, "get") else User.query.get(uid)
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
 
     def test_15_watermark_in_appointment_letter_and_certificate(self):
         """QA Test: Wingroo logo watermark renders in appointment letter and certificate PDFs"""
@@ -567,6 +604,744 @@ class BackendQATestCase(unittest.TestCase):
         self.assertEqual(after_get.status_code, 404)
         with self.app.app_context():
             self.assertIsNone(User.query.filter_by(id=candidate_id).first())
+
+    def test_20_admin_date_filter_and_counts(self):
+        """QA Test: Date-wise filter returns only matching date leads and includes total_candidates"""
+        emails = ["date_qa_dec07@wingrootech.com", "date_qa_dec08@wingrootech.com"]
+        with self.app.app_context():
+            for em in emails:
+                u = User.query.filter_by(email=em).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
+        created_ids = []
+        for em, sdate in [(emails[0], "2026-12-07"), (emails[1], "2026-12-08")]:
+            res = self.client.post("/api/auth/register/", json={
+                "full_name": f"Date QA {sdate}",
+                "email": em,
+                "password": "QAPassword123!",
+                "confirm_password": "QAPassword123!",
+                "candidate_code": "wingroo",
+                "mobile_number": "9876540001",
+                "candidate_type": "COLLEGE_INTERN",
+                "college_name": "PSG College",
+                "department": "CSE",
+                "course": "B.E",
+                "project_name": "Full Stack Web Development",
+                "duration": "1 Month Internship Program",
+                "branch": "Hopes",
+                "start_date": sdate,
+                "internship_mode": "Offline",
+                "gender": "FEMALE",
+            })
+            self.assertEqual(res.status_code, 201)
+            created_ids.append(res.get_json()["user"]["id"])
+
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+
+        # 1. Exact start_date returns ONLY matching date leads
+        r7 = self.client.get("/api/admin/students/?start_date=2026-12-07&branch=Hopes", headers=admin_headers)
+        self.assertEqual(r7.status_code, 200)
+        d7 = r7.get_json()
+        self.assertIn("total_candidates", d7)
+        self.assertGreaterEqual(d7["total_candidates"], 2)
+        d7_emails = [r["email"] for r in d7["results"]]
+        self.assertIn(emails[0], d7_emails)
+        self.assertNotIn(emails[1], d7_emails)
+
+        # 2. end_date alone returns ONLY matching date leads (not all leads)
+        r8 = self.client.get("/api/admin/students/?end_date=2026-12-08&branch=Hopes", headers=admin_headers)
+        self.assertEqual(r8.status_code, 200)
+        d8_emails = [r["email"] for r in r8.get_json()["results"]]
+        self.assertIn(emails[1], d8_emails)
+        self.assertNotIn(emails[0], d8_emails)
+
+        # 3. Date range returns both
+        r_range = self.client.get(
+            "/api/admin/students/?start_date=2026-12-07&end_date=2026-12-08&branch=Hopes",
+            headers=admin_headers,
+        )
+        self.assertEqual(r_range.status_code, 200)
+        range_emails = [r["email"] for r in r_range.get_json()["results"]]
+        self.assertIn(emails[0], range_emails)
+        self.assertIn(emails[1], range_emails)
+
+        # 4. Date with no leads returns 0 results
+        r_empty = self.client.get("/api/admin/students/?start_date=2022-01-01", headers=admin_headers)
+        self.assertEqual(r_empty.status_code, 200)
+        self.assertEqual(r_empty.get_json()["count"], 0)
+        self.assertEqual(r_empty.get_json()["results"], [])
+
+        # Cleanup
+        with self.app.app_context():
+            for cid in created_ids:
+                u = User.query.filter_by(id=cid).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
+    def test_21_counseller_workflow_and_admin_lock(self):
+        """QA Test: Removed default counseller@iie, Admin-created Counseller payment save, send-to-admin & Admin lock"""
+        # Confirm hardcoded default counseller@iie / 123 no longer works
+        with self.app.app_context():
+            old = User.query.filter(db.func.lower(User.email) == "counseller@iie").first()
+            if old:
+                db.session.delete(old)
+                db.session.commit()
+        old_login = self.client.post("/api/auth/login/", json={"email": "counseller@iie", "password": "123"})
+        self.assertEqual(old_login.status_code, 401)
+
+        test_email = "counseller_flow_qa@wingrootech.com"
+        with self.app.app_context():
+            u = User.query.filter_by(email=test_email).first()
+            if u:
+                db.session.delete(u)
+                db.session.commit()
+
+        # 1. Register candidate
+        reg = self.client.post("/api/auth/register/", json={
+            "full_name": "Counseller Flow QA",
+            "email": test_email,
+            "password": "QAPassword123!",
+            "confirm_password": "QAPassword123!",
+            "candidate_code": "wingroo",
+            "mobile_number": "9876543211",
+            "candidate_type": "COLLEGE_INTERN",
+            "college_name": "PSG College",
+            "department": "CSE",
+            "course": "B.E",
+            "project_name": "Full Stack Web Development",
+            "duration": "1 Month Internship Program",
+            "branch": "Hopes",
+            "internship_mode": "Offline",
+            "gender": "FEMALE",
+        })
+        self.assertEqual(reg.status_code, 201)
+        cid = reg.get_json()["user"]["id"]
+
+        # 2. Admin-created Counseller login
+        c_id, c_headers, c_data = self._create_and_login_counseller("t21_c@wingrootech.com", "pass21", branch="Hopes")
+        self.assertEqual(c_data["user"]["role"], "COUNSELLER")
+
+        # 3. Counseller cannot hit Admin approve endpoint directly
+        self.assertEqual(
+            self.client.post(f"/api/admin/students/{cid}/approve/", headers=c_headers).status_code,
+            403,
+        )
+
+        # 4. Admin cannot approve before Counseller sends to Admin (lock enforced)
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        self.assertEqual(
+            self.client.post(f"/api/admin/students/{cid}/approve/", headers=admin_headers).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.patch(f"/api/admin/students/{cid}/status/", json={"status": "APPROVED"}, headers=admin_headers).status_code,
+            403,
+        )
+
+        # 5. Counseller cannot send without payment method and valid amount
+        bad_send = self.client.post(f"/api/counseller/students/{cid}/send-to-admin/", json={}, headers=c_headers)
+        self.assertEqual(bad_send.status_code, 400)
+
+        # 6. Counseller saves Cash + 3500 (Enter save)
+        save_res = self.client.patch(
+            f"/api/counseller/students/{cid}/payment/",
+            json={"payment_method": "Cash", "payment_amount": "3500"},
+            headers=c_headers,
+        )
+        self.assertEqual(save_res.status_code, 200)
+        self.assertEqual(save_res.get_json()["student"]["payment_method"], "Cash")
+        self.assertEqual(save_res.get_json()["student"]["payment_amount"], "3500")
+        self.assertFalse(save_res.get_json()["student"]["sent_to_admin"])
+
+        # 7. Counseller dashboard & candidates endpoints respond cleanly
+        dash = self.client.get("/api/counseller/dashboard/", headers=c_headers)
+        self.assertEqual(dash.status_code, 200)
+        self.assertIn("counts", dash.get_json())
+        clist = self.client.get("/api/counseller/students/?branch=Hopes", headers=c_headers)
+        self.assertEqual(clist.status_code, 200)
+
+        # 8. Counseller clicks Send to Admin -> unlocks Admin approval
+        send_res = self.client.post(
+            f"/api/counseller/students/{cid}/send-to-admin/",
+            json={},
+            headers=c_headers,
+        )
+        self.assertEqual(send_res.status_code, 200)
+        self.assertTrue(send_res.get_json()["student"]["sent_to_admin"])
+
+        # 9. Admin Approve succeeds now
+        appr = self.client.post(f"/api/admin/students/{cid}/approve/", headers=admin_headers)
+        self.assertEqual(appr.status_code, 200)
+
+        # Cleanup
+        with self.app.app_context():
+            for uid in (cid, c_id):
+                u = User.query.filter_by(id=uid).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
+    def test_22_admin_certificates_filter(self):
+        """QA Test: Admin /api/admin/certificates/ filters by cert ID, candidate name, reg no, branch, and status"""
+        from models import Certificate
+        from datetime import date
+
+        test_email = "cert_filter_qa@wingrootech.com"
+        with self.app.app_context():
+            u = User.query.filter_by(email=test_email).first()
+            if u:
+                db.session.delete(u)
+                db.session.commit()
+
+        reg = self.client.post("/api/auth/register/", json={
+            "full_name": "CertFilter UniquePerson",
+            "email": test_email,
+            "password": "QAPassword123!",
+            "confirm_password": "QAPassword123!",
+            "candidate_code": "wingroo",
+            "mobile_number": "9876500099",
+            "candidate_type": "COLLEGE_INTERN",
+            "college_name": "PSG College",
+            "department": "CSE",
+            "course": "B.E",
+            "register_number": "7107CERTFILT99",
+            "project_name": "Data Science QA",
+            "duration": "1 Month Internship Program",
+            "branch": "Hopes",
+            "internship_mode": "Offline",
+            "gender": "MALE",
+        })
+        self.assertEqual(reg.status_code, 201)
+        cid = reg.get_json()["user"]["id"]
+
+        with self.app.app_context():
+            u = User.query.get(cid)
+            cert = Certificate(
+                internship_id=u.internship.id,
+                certificate_id="WR-CERT-FILT-999",
+                issue_date=date.today(),
+                status="REVOKED",
+                snapshot={"student_name": "CertFilter UniquePerson", "project_name": "Data Science QA"},
+            )
+            db.session.add(cert)
+            db.session.commit()
+
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        # Filter by candidate name + status REVOKED + branch Hopes
+        r1 = self.client.get(
+            "/api/admin/certificates/?search=UniquePerson&status=REVOKED&branch=Hopes",
+            headers=admin_headers,
+        )
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r1.get_json()["count"], 1)
+        self.assertEqual(r1.get_json()["results"][0]["certificate_id"], "WR-CERT-FILT-999")
+
+        # Filter by register number
+        r2 = self.client.get("/api/admin/certificates/?search=7107CERTFILT99", headers=admin_headers)
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.get_json()["count"], 1)
+
+        # Status VALID excludes REVOKED
+        r3 = self.client.get("/api/admin/certificates/?search=UniquePerson&status=VALID", headers=admin_headers)
+        self.assertEqual(r3.status_code, 200)
+        self.assertEqual(r3.get_json()["count"], 0)
+
+        # Cleanup
+        with self.app.app_context():
+            u = User.query.filter_by(id=cid).first()
+            if u:
+                db.session.delete(u)
+            db.session.commit()
+
+    def test_23_admin_counsellors_crud_and_branch_scoping(self):
+        """QA Test: Admin creates branch-scoped counsellor, sends credentials email, edits profile, and enforces branch view"""
+        c_email = "hopes.counseller.qa@wingrootech.com"
+        s_hopes_email = "student_hopes_scope@wingrootech.com"
+        s_100ft_email = "student_100ft_scope@wingrootech.com"
+
+        with self.app.app_context():
+            for em in (c_email, s_hopes_email, s_100ft_email):
+                u = User.query.filter_by(email=em).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+
+        # Create 2 candidates in different branches
+        s_ids = {}
+        for em, br in [(s_hopes_email, "Hopes"), (s_100ft_email, "100ft")]:
+            r = self.client.post("/api/auth/register/", json={
+                "full_name": f"Scope {br}",
+                "email": em,
+                "password": "QAPassword123!",
+                "confirm_password": "QAPassword123!",
+                "candidate_code": "wingroo",
+                "mobile_number": "9876543000",
+                "candidate_type": "COLLEGE_INTERN",
+                "college_name": "PSG College",
+                "department": "CSE",
+                "course": "B.E",
+                "project_name": "Full Stack Web Development",
+                "duration": "1 Month Internship Program",
+                "branch": br,
+                "internship_mode": "Offline",
+                "gender": "FEMALE",
+            })
+            self.assertEqual(r.status_code, 201)
+            s_ids[br] = r.get_json()["user"]["id"]
+
+        # Admin creates Hopes Counseller without optional fields (phone, dob, gender, designation, address...)
+        from unittest.mock import patch
+        sent_creds = []
+        with patch("services.email_service.async_send_counseller_credentials", side_effect=lambda p: sent_creds.append(p)):
+            cr = self.client.post("/api/admin/counsellors/", json={
+                "full_name": "Hopes Coordinator",
+                "email": c_email,
+                "branch": "Hopes",
+                "password": "pass123",
+            }, headers=admin_headers)
+        self.assertEqual(cr.status_code, 201)
+        c_id = cr.get_json()["counseller"]["id"]
+        self.assertEqual(cr.get_json()["counseller"]["dob"], "")
+        self.assertEqual(len(sent_creds), 1)
+        self.assertEqual(sent_creds[0]["branch"], "Hopes")
+        self.assertEqual(sent_creds[0]["password"], "pass123")
+
+        # Counseller logs in and ONLY sees Hopes candidates
+        lg = self.client.post("/api/auth/login/", json={"email": c_email, "password": "pass123"})
+        self.assertEqual(lg.status_code, 200)
+        self.assertEqual(lg.get_json()["user"]["branch"], "Hopes")
+        c_headers = {"Authorization": f"Bearer {lg.get_json()['access']}"}
+
+        dash = self.client.get("/api/counseller/dashboard/", headers=c_headers)
+        self.assertEqual(dash.status_code, 200)
+        self.assertEqual(dash.get_json()["assigned_branch"], "Hopes")
+
+        clist = self.client.get("/api/counseller/students/?branch=100ft", headers=c_headers)
+        self.assertEqual(clist.status_code, 200)
+        returned_emails = [x["email"] for x in clist.get_json()["results"]]
+        self.assertIn(s_hopes_email, returned_emails)
+        self.assertNotIn(s_100ft_email, returned_emails)
+
+        # Counseller cannot modify 100ft candidate
+        deny = self.client.post(
+            f"/api/counseller/students/{s_ids['100ft']}/send-to-admin/",
+            json={"payment_method": "Cash", "payment_amount": "300"},
+            headers=c_headers,
+        )
+        self.assertEqual(deny.status_code, 403)
+
+        # Admin edits counsellor profile + optional DOB/designation/gender, and Counseller self-profile edit works
+        upd = self.client.put(f"/api/admin/counsellors/{c_id}/", json={
+            "full_name": "Hopes Coordinator Updated",
+            "branch": "Hopes",
+            "dob": "1998-05-14",
+            "gender": "Female",
+            "designation": "Academic Counsellor",
+            "qualification": "MBA",
+            "joining_date": "2026-01-10",
+            "address": "Peelamedu, Coimbatore",
+        }, headers=admin_headers)
+        self.assertEqual(upd.status_code, 200)
+        uc = upd.get_json()["counseller"]
+        self.assertEqual(uc["full_name"], "Hopes Coordinator Updated")
+        self.assertEqual(uc["dob"], "1998-05-14")
+        self.assertEqual(uc["designation"], "Academic Counsellor")
+
+        self_upd = self.client.put("/api/counseller/profile/", json={"phone": "9000090000", "dob": "1998-05-15"}, headers=c_headers)
+        self.assertEqual(self_upd.status_code, 200)
+        self.assertEqual(self_upd.get_json()["phone"], "9000090000")
+        self.assertEqual(self_upd.get_json()["dob"], "1998-05-15")
+
+        # Cleanup
+        with self.app.app_context():
+            for uid in [c_id, s_ids["Hopes"], s_ids["100ft"]]:
+                u = User.query.filter_by(id=uid).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
+    def test_24_receipt_generation_and_approval_gate(self):
+        """QA Test: Sending to Admin generates receipt for Admin view; candidate sees receipt only after approval"""
+        s_email = "receipt_gate_qa@wingrootech.com"
+        with self.app.app_context():
+            u = User.query.filter_by(email=s_email).first()
+            if u:
+                db.session.delete(u)
+            db.session.commit()
+
+        reg = self.client.post("/api/auth/register/", json={
+            "full_name": "Receipt Gate QA",
+            "email": s_email,
+            "password": "QAPassword123!",
+            "confirm_password": "QAPassword123!",
+            "candidate_code": "wingroo",
+            "mobile_number": "9876511122",
+            "candidate_type": "COLLEGE_INTERN",
+            "college_name": "PSG College",
+            "department": "CSE",
+            "course": "B.E",
+            "project_name": "Full Stack Web Development",
+            "duration": "1 Month Internship Program",
+            "branch": "100ft",
+            "internship_mode": "Offline",
+            "gender": "MALE",
+        })
+        self.assertEqual(reg.status_code, 201)
+        sid = reg.get_json()["user"]["id"]
+        s_headers = {"Authorization": f"Bearer {reg.get_json()['access']}"}
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+
+        # Before send-to-admin: Admin receipt 404, Student receipt 403
+        self.assertEqual(self.client.get(f"/api/admin/students/{sid}/receipt/", headers=admin_headers).status_code, 404)
+        self.assertEqual(self.client.get("/api/student/receipt/", headers=s_headers).status_code, 403)
+
+        # Counseller sends with Rs. 300 Cash
+        c_id, c_headers, _ = self._create_and_login_counseller("t24_c@wingrootech.com", "pass24", branch="100ft")
+        send = self.client.post(
+            f"/api/counseller/students/{sid}/send-to-admin/",
+            json={"payment_method": "Cash", "payment_amount": "300"},
+            headers=c_headers,
+        )
+        self.assertEqual(send.status_code, 200)
+        rcp_no = send.get_json()["student"]["receipt_number"]
+        self.assertTrue(rcp_no.startswith("WR-RCP-"))
+
+        # Immediately after send: Admin can view PDF receipt, Candidate still blocked (403) until Admin approves
+        admin_rcp = self.client.get(f"/api/admin/students/{sid}/receipt/", headers=admin_headers)
+        self.assertEqual(admin_rcp.status_code, 200)
+        self.assertEqual(admin_rcp.content_type, "application/pdf")
+        self.assertTrue(admin_rcp.data.startswith(b"%PDF"))
+        self.assertEqual(self.client.get("/api/student/receipt/", headers=s_headers).status_code, 403)
+
+        # Admin approves -> Candidate receipt PDF unlocks!
+        appr = self.client.post(f"/api/admin/students/{sid}/approve/", headers=admin_headers)
+        self.assertEqual(appr.status_code, 200)
+        stu_rcp = self.client.get("/api/student/receipt/", headers=s_headers)
+        self.assertEqual(stu_rcp.status_code, 200)
+        self.assertEqual(stu_rcp.content_type, "application/pdf")
+        self.assertTrue(stu_rcp.data.startswith(b"%PDF"))
+
+        # Cleanup
+        with self.app.app_context():
+            for uid in (sid, c_id):
+                u = User.query.filter_by(id=uid).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
+    def test_25_consolidated_report_and_exports(self):
+        """QA Test: Consolidated report computes totals and branch-wise amounts and exports CSV and PDF"""
+        emails = ["rep_hopes_qa@wingrootech.com", "rep_100ft_qa@wingrootech.com"]
+        with self.app.app_context():
+            for em in emails:
+                u = User.query.filter_by(email=em).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
+        s_ids = []
+        for em, br in [(emails[0], "Hopes"), (emails[1], "100ft")]:
+            r = self.client.post("/api/auth/register/", json={
+                "full_name": f"Report {br}",
+                "email": em,
+                "password": "QAPassword123!",
+                "confirm_password": "QAPassword123!",
+                "candidate_code": "wingroo",
+                "mobile_number": "9876542222",
+                "candidate_type": "COLLEGE_INTERN",
+                "college_name": "PSG College",
+                "department": "CSE",
+                "course": "B.E",
+                "project_name": "AI & ML",
+                "duration": "1 Month Internship Program",
+                "branch": br,
+                "internship_mode": "Offline",
+                "gender": "MALE",
+            })
+            self.assertEqual(r.status_code, 201)
+            s_ids.append(r.get_json()["user"]["id"])
+
+        c_id, c_headers, _ = self._create_and_login_counseller("t25_c@wingrootech.com", "pass25", branch="ALL")
+        self.client.post(f"/api/counseller/students/{s_ids[0]}/send-to-admin/", json={"payment_method": "Cash", "payment_amount": "300"}, headers=c_headers)
+        self.client.post(f"/api/counseller/students/{s_ids[1]}/send-to-admin/", json={"payment_method": "UPI", "payment_amount": "700"}, headers=c_headers)
+
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        rep = self.client.get("/api/admin/reports/consolidated/", headers=admin_headers)
+        self.assertEqual(rep.status_code, 200)
+        rj = rep.get_json()
+        self.assertGreaterEqual(rj["summary"]["cash_amount"], 300.0)
+        self.assertGreaterEqual(rj["summary"]["upi_amount"], 700.0)
+        self.assertGreaterEqual(rj["summary"]["total_amount_collected"], 1000.0)
+        self.assertTrue(any(b["branch"] == "Hopes" and b["cash_amount"] >= 300.0 for b in rj["branch_wise"]))
+
+        # Name-wise filter on consolidated report
+        rep_name = self.client.get("/api/admin/reports/consolidated/?search=Report%20Hopes", headers=admin_headers)
+        self.assertEqual(rep_name.status_code, 200)
+        rnj = rep_name.get_json()
+        self.assertEqual(rnj["summary"]["total_candidates"], 1)
+        self.assertEqual(rnj["summary"]["cash_amount"], 300.0)
+        self.assertEqual(rnj["summary"]["upi_amount"], 0.0)
+
+        csv_res = self.client.get("/api/admin/reports/consolidated/export/?format=csv", headers=admin_headers)
+        self.assertEqual(csv_res.status_code, 200)
+        self.assertIn("text/csv", csv_res.content_type)
+        self.assertIn(b"BRANCH-WISE REPORT", csv_res.data)
+
+        pdf_res = self.client.get("/api/admin/reports/consolidated/export/?format=pdf", headers=admin_headers)
+        self.assertEqual(pdf_res.status_code, 200)
+        self.assertEqual(pdf_res.content_type, "application/pdf")
+        self.assertTrue(pdf_res.data.startswith(b"%PDF"))
+
+        with self.app.app_context():
+            for sid in [*s_ids, c_id]:
+                u = User.query.filter_by(id=sid).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
+    def test_26_three_stage_status_lifecycle(self):
+        """QA Test: Candidate transitions cleanly REGISTERED -> IN_PROGRESS (appointment letter) -> CERTIFICATE_ISSUED"""
+        email = "lifecycle_3stage_qa@wingrootech.com"
+        with self.app.app_context():
+            u = User.query.filter_by(email=email).first()
+            if u:
+                db.session.delete(u)
+            db.session.commit()
+
+        reg = self.client.post("/api/auth/register/", json={
+            "full_name": "Three Stage QA",
+            "email": email,
+            "password": "QAPassword123!",
+            "confirm_password": "QAPassword123!",
+            "candidate_code": "wingroo",
+            "mobile_number": "9876598765",
+            "candidate_type": "COLLEGE_INTERN",
+            "college_name": "PSG College",
+            "department": "CSE",
+            "course": "B.E",
+            "project_name": "AI & ML",
+            "duration": "1 Month Internship Program",
+            "branch": "100ft",
+            "start_date": "2026-12-01",
+            "internship_mode": "Offline",
+            "gender": "MALE",
+        })
+        self.assertEqual(reg.status_code, 201)
+        sid = reg.get_json()["user"]["id"]
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+
+        # 1. Initially REGISTERED
+        d1 = self.client.get(f"/api/admin/students/{sid}/", headers=admin_headers).get_json()
+        self.assertEqual(d1["status"], "REGISTERED")
+        iid = d1["internship_id"]
+
+        # 2. Counseller sends -> Admin approves & sends Appointment Letter -> IN_PROGRESS
+        c_id, c_headers, _ = self._create_and_login_counseller("t26_c@wingrootech.com")
+        self.client.post(f"/api/counseller/students/{sid}/send-to-admin/", json={"payment_method": "UPI", "payment_amount": "500"}, headers=c_headers)
+        appr = self.client.post(f"/api/admin/students/{sid}/approve/", headers=admin_headers)
+        self.assertEqual(appr.status_code, 200)
+        self.assertEqual(appr.get_json()["student"]["status"], "IN_PROGRESS")
+
+        in_prog_list = self.client.get(f"/api/admin/students/?status=IN_PROGRESS&search={email}", headers=admin_headers).get_json()
+        self.assertEqual(in_prog_list["count"], 1)
+
+        # 3. Set end date + generate certificate -> CERTIFICATE_ISSUED
+        ed = self.client.patch(f"/api/admin/internships/{iid}/end-date/", json={"end_date": "2026-12-30"}, headers=admin_headers)
+        self.assertEqual(ed.status_code, 200)
+        gen = self.client.post(f"/api/admin/certificates/generate/{iid}/", headers=admin_headers)
+        self.assertEqual(gen.status_code, 201)
+
+        d3 = self.client.get(f"/api/admin/students/{sid}/", headers=admin_headers).get_json()
+        self.assertEqual(d3["status"], "CERTIFICATE_ISSUED")
+
+        cert_list = self.client.get(f"/api/admin/students/?status=CERTIFICATE_ISSUED&search={email}", headers=admin_headers).get_json()
+        self.assertEqual(cert_list["count"], 1)
+
+        # Cleanup
+        with self.app.app_context():
+            for uid in (sid, c_id):
+                u = User.query.filter_by(id=uid).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
+    def test_27_iie_candidate_intern_no_fee_payment(self):
+        """QA Test: Selecting 'IIE Candidate Intern' auto-sets Amount to 'Not needed', unlocks Admin, and renders PDFs cleanly"""
+        email = "iie_intern_qa@wingrootech.com"
+        with self.app.app_context():
+            u = User.query.filter_by(email=email).first()
+            if u:
+                db.session.delete(u)
+            db.session.commit()
+
+        reg = self.client.post("/api/auth/register/", json={
+            "full_name": "IIE Candidate Intern QA",
+            "email": email,
+            "password": "QAPassword123!",
+            "confirm_password": "QAPassword123!",
+            "candidate_code": "wingroo",
+            "mobile_number": "9876541111",
+            "candidate_type": "COLLEGE_INTERN",
+            "college_name": "IIE Institute",
+            "department": "CSE",
+            "course": "B.E",
+            "project_name": "AI & ML",
+            "duration": "1 Month Internship Program",
+            "branch": "Hopes",
+            "internship_mode": "Offline",
+            "gender": "FEMALE",
+        })
+        self.assertEqual(reg.status_code, 201)
+        sid = reg.get_json()["user"]["id"]
+
+        c_id, c_headers, _ = self._create_and_login_counseller("t27_c@wingrootech.com", branch="Hopes")
+
+        # Select IIE Candidate Intern radio -> payment_amount auto-set to 'Not needed'
+        pm_res = self.client.patch(
+            f"/api/counseller/students/{sid}/payment/",
+            json={"payment_method": "IIE Candidate Intern"},
+            headers=c_headers,
+        )
+        self.assertEqual(pm_res.status_code, 200)
+        self.assertEqual(pm_res.get_json()["student"]["payment_method"], "IIE Candidate Intern")
+        self.assertEqual(pm_res.get_json()["student"]["payment_amount"], "Not needed")
+
+        # Send to Admin succeeds without numeric amount
+        send_res = self.client.post(
+            f"/api/counseller/students/{sid}/send-to-admin/",
+            json={"payment_method": "IIE Candidate Intern"},
+            headers=c_headers,
+        )
+        self.assertEqual(send_res.status_code, 200)
+        self.assertTrue(send_res.get_json()["student"]["sent_to_admin"])
+        self.assertEqual(send_res.get_json()["student"]["payment_amount"], "Not needed")
+
+        # Admin receipt PDF & Consolidated PDF export both render cleanly without crashing on 'Not needed'
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        rcp = self.client.get(f"/api/admin/students/{sid}/receipt/", headers=admin_headers)
+        self.assertEqual(rcp.status_code, 200)
+        self.assertTrue(rcp.data.startswith(b"%PDF"))
+
+        rep_pdf = self.client.get(f"/api/admin/reports/consolidated/export/?format=pdf&search={email}", headers=admin_headers)
+        self.assertEqual(rep_pdf.status_code, 200)
+        self.assertTrue(rep_pdf.data.startswith(b"%PDF"))
+
+        with self.app.app_context():
+            for uid in (sid, c_id):
+                u = User.query.filter_by(id=uid).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
+    def test_28_legacy_data_and_receipt_logo_layout(self):
+        """
+        Verify existing pre-update records auto-backfill missing receipt_number,
+        normalize legacy statuses / branches, and render the Wingroo logo + full
+        candidate details aligned cleanly from the sheet midpoint.
+        """
+        from datetime import date, datetime
+        from io import BytesIO
+        import uuid
+        from pypdf import PdfReader
+
+        suffix = uuid.uuid4().hex[:6]
+        email = f"legacy_compat_{suffix}@wingroo-test.local"
+        reg_no = f"LEG-{suffix}"
+
+        with self.app.app_context():
+            user = User(
+                email=email,
+                full_name="Legacy Candidate Fullname",
+                role="STUDENT",
+                is_active=True,
+            )
+            user.set_password("Pass@123")
+            db.session.add(user)
+            db.session.flush()
+
+            prof = StudentProfile(
+                user_id=user.id,
+                candidate_type="COLLEGE_INTERN",
+                register_number=reg_no,
+                gender="Male",
+                mobile_number="9876500112",
+                college_name="Dr. N.G.P Institute of Technology",
+                department="Computer Science and Engineering",
+                course="B.E CSE",
+                branch=None,  # Legacy blank branch should match '100ft'
+                internship_mode="Offline",
+                duration="15_DAYS",
+            )
+            db.session.add(prof)
+            intern = Internship(
+                student_id=user.id,
+                project_name="Full Stack Web Development",
+                branch=None,
+                duration="15_DAYS",
+                internship_mode="Offline",
+                start_date=date(2026, 11, 1),
+                end_date=date(2026, 11, 15),
+                status="APPROVED",  # Legacy status
+                payment_method="Cash",
+                payment_amount="300",
+                sent_to_admin=True,
+                sent_to_admin_at=datetime(2026, 11, 1, 10, 0, 0),
+                receipt_number=None,  # Legacy missing receipt number
+                counseller_name="Legacy Counseller",
+            )
+            db.session.add(intern)
+            db.session.commit()
+            sid = user.id
+
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+
+        # 1) Listing in admin candidates should find legacy branch='' under 100ft and backfill receipt_number
+        list_res = self.client.get(f"/api/admin/students/?branch=100FT&search={reg_no}", headers=admin_headers)
+        self.assertEqual(list_res.status_code, 200)
+        rows = list_res.get_json()["results"]
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0]["receipt_number"].startswith("WR-RCP-"))
+        self.assertEqual(rows[0]["branch"], "100ft")
+        self.assertEqual(rows[0]["status"], "IN_PROGRESS")
+
+        # 2) Admin receipt endpoint renders valid PDF containing logo XObject and complete candidate details
+        rcp = self.client.get(f"/api/admin/students/{sid}/receipt/", headers=admin_headers)
+        self.assertEqual(rcp.status_code, 200)
+        reader = PdfReader(BytesIO(rcp.data))
+        page = reader.pages[0]
+        text = page.extract_text() or ""
+        self.assertGreater(len(page.images), 0, "Expected Wingroo logo image in receipt PDF")
+        for expected_fragment in (
+            "Candidate Category",
+            "Register Number",
+            "Gender",
+            "Mobile Number",
+            "Department / Course",
+            "Mode & Schedule",
+            "9876500112",
+            "Computer Science and Engineering",
+            "Legacy Candidate Fullname",
+        ):
+            self.assertIn(expected_fragment, text)
+
+        # 3) Student login can also access /api/student/receipt/ for legacy APPROVED + sent_to_admin record
+        login_res = self.client.post("/api/auth/login/", json={"email": email, "password": "Pass@123"})
+        self.assertEqual(login_res.status_code, 200)
+        s_token = login_res.get_json()["access"]
+        s_rcp = self.client.get("/api/student/receipt/", headers={"Authorization": f"Bearer {s_token}"})
+        self.assertEqual(s_rcp.status_code, 200)
+        self.assertTrue(s_rcp.data.startswith(b"%PDF"))
+
+        with self.app.app_context():
+            u = User.query.filter_by(id=sid).first()
+            if u:
+                db.session.delete(u)
+            db.session.commit()
 
 
 if __name__ == "__main__":

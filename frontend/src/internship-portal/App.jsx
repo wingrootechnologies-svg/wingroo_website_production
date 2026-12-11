@@ -13,11 +13,17 @@ import AdminDashboard from "./pages/admin/Dashboard";
 import Students from "./pages/admin/Students";
 import StudentDetail from "./pages/admin/StudentDetail";
 import Certificates from "./pages/admin/Certificates";
+import Counsellors from "./pages/admin/Counsellors";
+import Reports from "./pages/admin/Reports";
+import CounsellerDashboard from "./pages/counseller/Dashboard";
+import CounsellerCandidates from "./pages/counseller/Candidates";
 
 function getEffectiveUser(contextUser) {
   if (contextUser) return contextUser;
   try {
     const raw =
+      sessionStorage.getItem("wingroo_counseller_user") ||
+      localStorage.getItem("wingroo_counseller_user") ||
       sessionStorage.getItem("wingroo_student_user") ||
       localStorage.getItem("wingroo_student_user") ||
       sessionStorage.getItem("wingroo_admin_user") ||
@@ -41,12 +47,22 @@ function Protected({ role }) {
   const targetRole = (role || "").toUpperCase();
   const isStudent = normUserRole === "STUDENT" || normUserRole === "CANDIDATE";
   const isAdmin = normUserRole === "ADMIN";
+  const isCounseller = normUserRole === "COUNSELLER";
+
+  const homeByRole = isAdmin
+    ? `${prefix}/admin/dashboard`
+    : isCounseller
+    ? `${prefix}/counseller/dashboard`
+    : `${prefix}/student/dashboard`;
 
   if (targetRole === "STUDENT" && !isStudent) {
-    return <Navigate to={`${prefix}/admin/dashboard`} replace />;
+    return <Navigate to={homeByRole} replace />;
   }
   if (targetRole === "ADMIN" && !isAdmin) {
-    return <Navigate to={`${prefix}/student/dashboard`} replace />;
+    return <Navigate to={homeByRole} replace />;
+  }
+  if (targetRole === "COUNSELLER" && !isCounseller && !isAdmin) {
+    return <Navigate to={homeByRole} replace />;
   }
 
   return <Outlet />;
@@ -60,10 +76,16 @@ function PublicOnly() {
 
   if (loading && !effectiveUser) return <Loading />;
   if (effectiveUser) {
-    const isAdmin = (effectiveUser.role || "").toUpperCase() === "ADMIN";
+    const norm = (effectiveUser.role || "").toUpperCase();
     return (
       <Navigate
-        to={isAdmin ? `${prefix}/admin/dashboard` : `${prefix}/student/dashboard`}
+        to={
+          norm === "ADMIN"
+            ? `${prefix}/admin/dashboard`
+            : norm === "COUNSELLER"
+            ? `${prefix}/counseller/dashboard`
+            : `${prefix}/student/dashboard`
+        }
         replace
       />
     );
@@ -95,6 +117,7 @@ export default function InternshipApp() {
           <Route element={<PublicOnly />}>
             <Route path="login" element={<Login />} />
             <Route path="admin-login" element={<Login initialRole="admin" />} />
+            <Route path="counseller-login" element={<Login initialRole="counseller" />} />
           </Route>
           <Route path="register" element={<Register />} />
           <Route path="verify" element={<Verify />} />
@@ -107,7 +130,13 @@ export default function InternshipApp() {
             <Route path="admin/students" element={<Students />} />
             <Route path="admin/internships" element={<Students />} />
             <Route path="admin/students/:id" element={<StudentDetail />} />
+            <Route path="admin/counsellors" element={<Counsellors />} />
             <Route path="admin/certificates" element={<Certificates />} />
+            <Route path="admin/reports" element={<Reports />} />
+          </Route>
+          <Route element={<Protected role="COUNSELLER" />}>
+            <Route path="counseller/dashboard" element={<CounsellerDashboard />} />
+            <Route path="counseller/candidates" element={<CounsellerCandidates />} />
           </Route>
           <Route
             path="*"
