@@ -1018,6 +1018,17 @@ def _build_consolidated_report_data():
         .join(Internship, User.internship)
     )
 
+    search_filter = (request.args.get("search") or "").strip()
+    if search_filter:
+        term = f"%{search_filter}%"
+        query = query.filter(
+            db.or_(
+                User.full_name.ilike(term),
+                User.email.ilike(term),
+                StudentProfile.register_number.ilike(term),
+            )
+        )
+
     branch_filter = (request.args.get("branch") or "").strip()
     if branch_filter:
         query = query.filter(
@@ -1150,6 +1161,8 @@ def admin_consolidated_report_export():
     if fmt == "pdf":
         from services.receipt_pdf import render_consolidated_report_pdf
         parts = []
+        if request.args.get("search"):
+            parts.append(f"Search: {request.args.get('search')}")
         if request.args.get("branch"):
             parts.append(f"Branch: {request.args.get('branch')}")
         if request.args.get("payment_method"):
