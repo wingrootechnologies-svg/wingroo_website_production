@@ -163,8 +163,13 @@ def my_receipt():
         return jsonify({
             "detail": "Payment receipt is not available yet. It will unlock once your registration is approved by Admin."
         }), 403
-    if not getattr(internship, "receipt_number", None):
+    if not getattr(internship, "sent_to_admin", False) and not getattr(internship, "receipt_number", None):
         return jsonify({"detail": "No payment receipt has been issued for this internship yet."}), 404
+    if not getattr(internship, "receipt_number", None):
+        from datetime import datetime, timezone
+        internship.receipt_number = f"WR-RCP-{date.today().year}-{internship.id:04d}"
+        internship.receipt_generated_at = internship.sent_to_admin_at or datetime.now(timezone.utc)
+        db.session.commit()
 
     from services.receipt_pdf import render_internship_receipt_pdf
     from services.filename_utils import build_wingroo_pdf_filename

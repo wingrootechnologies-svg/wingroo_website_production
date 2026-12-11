@@ -169,6 +169,24 @@ def create_app():
                     conn.commit()
                 except Exception:
                     pass
+            # Backfill missing receipt numbers for existing sent_to_admin records
+            try:
+                from models import Internship
+                from datetime import date, datetime, timezone
+                missing_rcps = Internship.query.filter(
+                    Internship.sent_to_admin == True,
+                    db.or_(Internship.receipt_number.is_(None), Internship.receipt_number == ""),
+                ).all()
+                if missing_rcps:
+                    yr = date.today().year
+                    now_utc = datetime.now(timezone.utc)
+                    for intr in missing_rcps:
+                        intr.receipt_number = f"WR-RCP-{yr}-{intr.id:04d}"
+                        if not intr.receipt_generated_at:
+                            intr.receipt_generated_at = intr.sent_to_admin_at or now_utc
+                    db.session.commit()
+            except Exception:
+                db.session.rollback()
             # Ensure default administrator exists
             admin_user = User.query.filter_by(role='ADMIN').first()
             if not admin_user:
