@@ -450,7 +450,8 @@ def login():
             "full_name": user.full_name,
             "email": user.email,
             "role": user.role,
-            "phone": user_phone,
+            "phone": getattr(user, "phone", None) or user_phone,
+            "branch": getattr(user, "branch", None),
             "college": user_college,
             "candidate_type": user_cand_type,
             "candidate_type_display": user_cand_display,
@@ -467,6 +468,8 @@ def me():
         "full_name": u.full_name,
         "email": u.email,
         "role": u.role,
+        "phone": getattr(u, "phone", None),
+        "branch": getattr(u, "branch", None),
     }), 200
 
 

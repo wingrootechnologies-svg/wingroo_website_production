@@ -5,7 +5,12 @@ import { Loading, Notice } from "../../components/Common";
 
 export default function CounsellerDashboard() {
   const [data, setData] = useState(null),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [message, setMessage] = useState(""),
+    [editingProfile, setEditingProfile] = useState(false),
+    [profileForm, setProfileForm] = useState({ full_name: "", phone: "", password: "" }),
+    [savingProfile, setSavingProfile] = useState(false);
+
   const location = useLocation();
   const prefix = location.pathname.startsWith("/internship") ? "/internship" : "";
 
@@ -14,18 +19,129 @@ export default function CounsellerDashboard() {
       .get("/counseller/dashboard/")
       .then((r) => setData(r.data))
       .catch(async (e) => setError(await errorText(e)));
+    api
+      .get("/counseller/profile/")
+      .then((r) =>
+        setProfileForm({
+          full_name: r.data.full_name || "",
+          phone: r.data.phone || "",
+          password: "",
+        })
+      )
+      .catch(() => {});
   }, []);
 
-  if (error) return <Notice message={error} />;
+  async function handleSaveProfile(e) {
+    e.preventDefault();
+    setSavingProfile(true);
+    setError("");
+    setMessage("");
+    try {
+      const payload = {
+        full_name: profileForm.full_name,
+        phone: profileForm.phone,
+      };
+      if (profileForm.password.trim()) payload.password = profileForm.password.trim();
+      const res = await api.put("/counseller/profile/", payload);
+      setProfileForm({
+        full_name: res.data.full_name || "",
+        phone: res.data.phone || "",
+        password: "",
+      });
+      try {
+        const stored = sessionStorage.getItem("wingroo_counseller_user") || localStorage.getItem("wingroo_counseller_user");
+        if (stored) {
+          const updated = { ...JSON.parse(stored), ...res.data };
+          sessionStorage.setItem("wingroo_counseller_user", JSON.stringify(updated));
+          window.dispatchEvent(new Event("wingroo_auth_state_changed"));
+        }
+      } catch {}
+      setEditingProfile(false);
+      setMessage("Counseller profile updated successfully.");
+    } catch (err) {
+      setError(await errorText(err));
+    } finally {
+      setSavingProfile(false);
+    }
+  }
+
+  if (error && !data) return <Notice message={error} />;
   if (!data) return <Loading />;
+
+  const branchLabel =
+    !data.assigned_branch || data.assigned_branch === "ALL"
+      ? "All Branches"
+      : `${data.assigned_branch} Branch`;
 
   return (
     <>
-      <div className="eyebrow">OVERVIEW</div>
-      <h1 className="mt-2">Counseller dashboard</h1>
-      <p className="text-secondary">
-        Record candidate payment details and send candidates to Admin for approval.
-      </p>
+      <div className="d-flex justify-content-between align-items-end flex-wrap gap-3">
+        <div>
+          <div className="eyebrow">OVERVIEW</div>
+          <h1 className="mt-2 mb-1">Counseller dashboard</h1>
+          <p className="text-secondary mb-0">
+            Record candidate payment details and send candidates to Admin for approval.
+          </p>
+        </div>
+        <div className="d-flex align-items-center gap-2 flex-wrap">
+          <span className="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-2 fs-6">
+            <i className="bi bi-geo-alt-fill me-1"></i>
+            {branchLabel}
+          </span>
+          <button
+            type="button"
+            className="btn btn-outline-primary btn-sm rounded-pill px-3"
+            onClick={() => setEditingProfile(!editingProfile)}
+          >
+            <i className="bi bi-person-gear me-1"></i>
+            {editingProfile ? "Close Profile" : "Edit Profile"}
+          </button>
+        </div>
+      </div>
+
+      <Notice message={error} />
+      <Notice message={message} type="success" />
+
+      {editingProfile && (
+        <section className="card p-4 my-3 border-primary">
+          <h2 className="h5 mb-3">My Counseller Profile</h2>
+          <form onSubmit={handleSaveProfile} className="row g-3">
+            <div className="col-md-4">
+              <label className="form-label">Full Name</label>
+              <input
+                className="form-control"
+                value={profileForm.full_name}
+                onChange={(e) => setProfileForm({ ...profileForm, full_name: e.target.value })}
+                required
+              />
+            </div>
+            <div className="col-md-3">
+              <label className="form-label">Phone</label>
+              <input
+                className="form-control"
+                value={profileForm.phone}
+                onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
+              />
+            </div>
+            <div className="col-md-3">
+              <label className="form-label">New Password (optional)</label>
+              <input
+                type="password"
+                className="form-control"
+                placeholder="Keep current"
+                value={profileForm.password}
+                onChange={(e) => setProfileForm({ ...profileForm, password: e.target.value })}
+              />
+            </div>
+            <div className="col-md-2 d-flex align-items-end">
+              <button className="btn btn-primary w-100" disabled={savingProfile}>
+                {savingProfile ? "Saving…" : "Save"}
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
       <div className="row g-3 my-4">
         {Object.entries(data.counts).map(([label, count], i) => (
           <div className="col-sm-6 col-xl-3" key={label}>

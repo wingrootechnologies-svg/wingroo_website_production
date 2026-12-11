@@ -109,7 +109,7 @@ def create_app():
         try:
             db.create_all()
             with db.engine.connect() as conn:
-                for col_def in ["active_session_id VARCHAR(100) DEFAULT NULL", "active_session_time DATETIME DEFAULT NULL"]:
+                for col_def in ["active_session_id VARCHAR(100) DEFAULT NULL", "active_session_time DATETIME DEFAULT NULL", "phone VARCHAR(20) DEFAULT NULL", "branch VARCHAR(50) DEFAULT NULL"]:
                     try:
                         conn.execute(db.text(f"ALTER TABLE accounts_user ADD COLUMN {col_def}"))
                         conn.commit()
@@ -142,6 +142,9 @@ def create_app():
                     "payment_amount VARCHAR(40) DEFAULT NULL",
                     "sent_to_admin BOOLEAN DEFAULT 0",
                     "sent_to_admin_at DATETIME DEFAULT NULL",
+                    "receipt_number VARCHAR(40) DEFAULT NULL",
+                    "receipt_generated_at DATETIME DEFAULT NULL",
+                    "counseller_name VARCHAR(120) DEFAULT NULL",
                 ]:
                     try:
                         conn.execute(db.text(f"ALTER TABLE internships_internship ADD COLUMN {col_sql}"))

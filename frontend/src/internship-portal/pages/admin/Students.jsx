@@ -140,6 +140,18 @@ export default function Students() {
     }
   }
 
+  async function handleViewReceipt(studentId) {
+    if (!studentId) return;
+    setError("");
+    try {
+      const blob = await pdfBlob(`/admin/students/${studentId}/receipt/`);
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank");
+    } catch (e) {
+      setError(await errorText(e));
+    }
+  }
+
   async function handleDeleteCandidate(student) {
     if (!student?.id) return;
     setError("");
@@ -398,6 +410,7 @@ export default function Students() {
                         "Dates",
                         "Status & Approval",
                         "Certificate",
+                        "Receipt",
                         "Actions",
                       ].map((h) => (
                         <th key={h}>{h}</th>
@@ -559,6 +572,27 @@ export default function Students() {
                         </td>
                         <td>
                           <Status value={s.certificate?.status} />
+                        </td>
+                        <td>
+                          {s.sent_to_admin && s.receipt_number ? (
+                            <div className="d-flex flex-column gap-1">
+                              <small className="fw-semibold text-dark text-nowrap" style={{ fontSize: "0.75rem" }}>
+                                {s.receipt_number}
+                              </small>
+                              <button
+                                type="button"
+                                className="btn btn-outline-success btn-sm text-nowrap d-inline-flex align-items-center gap-1"
+                                style={{ fontSize: "0.72rem", padding: "2px 7px", width: "fit-content" }}
+                                onClick={() => handleViewReceipt(s.id)}
+                              >
+                                <i className="bi bi-receipt"></i> View Receipt
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="badge text-bg-light text-secondary border" style={{ fontSize: "0.72rem" }}>
+                              Not generated
+                            </span>
+                          )}
                         </td>
                         <td>
                           <div className="d-flex gap-2 align-items-center">

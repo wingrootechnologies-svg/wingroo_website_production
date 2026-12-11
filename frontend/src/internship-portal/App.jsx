@@ -13,6 +13,8 @@ import AdminDashboard from "./pages/admin/Dashboard";
 import Students from "./pages/admin/Students";
 import StudentDetail from "./pages/admin/StudentDetail";
 import Certificates from "./pages/admin/Certificates";
+import Counsellors from "./pages/admin/Counsellors";
+import Reports from "./pages/admin/Reports";
 import CounsellerDashboard from "./pages/counseller/Dashboard";
 import CounsellerCandidates from "./pages/counseller/Candidates";
 
@@ -128,7 +130,9 @@ export default function InternshipApp() {
             <Route path="admin/students" element={<Students />} />
             <Route path="admin/internships" element={<Students />} />
             <Route path="admin/students/:id" element={<StudentDetail />} />
+            <Route path="admin/counsellors" element={<Counsellors />} />
             <Route path="admin/certificates" element={<Certificates />} />
+            <Route path="admin/reports" element={<Reports />} />
           </Route>
           <Route element={<Protected role="COUNSELLER" />}>
             <Route path="counseller/dashboard" element={<CounsellerDashboard />} />
