@@ -54,6 +54,29 @@ class BackendQATestCase(unittest.TestCase):
         cls._lead_email_patcher.stop()
         cls._sheet_patcher.stop()
 
+    def _create_and_login_counseller(self, email="qa_counseller@wingrootech.com", password="qa_pass_123", branch="ALL"):
+        with self.app.app_context():
+            u = User.query.filter(db.func.lower(User.email) == email.lower()).first()
+            if u:
+                db.session.delete(u)
+                db.session.commit()
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        from unittest.mock import patch
+        with patch("services.email_service.async_send_counseller_credentials"):
+            cr = self.client.post("/api/admin/counsellors/", json={
+                "full_name": "QA Counseller",
+                "email": email,
+                "phone": "9000011111",
+                "branch": branch,
+                "password": password,
+            }, headers=admin_headers)
+        self.assertEqual(cr.status_code, 201)
+        c_id = cr.get_json()["counseller"]["id"]
+        c_login = self.client.post("/api/auth/login/", json={"email": email, "password": password})
+        self.assertEqual(c_login.status_code, 200)
+        login_json = c_login.get_json()
+        return c_id, {"Authorization": f"Bearer {login_json['access']}"}, login_json
+
     def test_01_health_check(self):
         """QA Test: /api/health must return 200 and healthy status"""
         response = self.client.get("/api/health")
@@ -246,10 +269,8 @@ class BackendQATestCase(unittest.TestCase):
         locked_res = self.client.post(f"/api/admin/students/{user_id}/approve/", headers=admin_headers)
         self.assertEqual(locked_res.status_code, 403)
 
-        # Counseller login & send to Admin unlocks candidate
-        c_login = self.client.post("/api/auth/login/", json={"email": "counseller@iie", "password": "123"})
-        self.assertEqual(c_login.status_code, 200)
-        c_headers = {"Authorization": f"Bearer {c_login.get_json()['access']}"}
+        # Admin-created Counseller login & send to Admin unlocks candidate
+        c_id, c_headers, _ = self._create_and_login_counseller("t14_c@wingrootech.com")
         send_res = self.client.post(
             f"/api/counseller/students/{user_id}/send-to-admin/",
             json={"payment_method": "UPI", "payment_amount": "5000"},
@@ -268,10 +289,11 @@ class BackendQATestCase(unittest.TestCase):
 
         # Cleanup
         with self.app.app_context():
-            u = db.session.get(User, user_id) if hasattr(db.session, "get") else User.query.get(user_id)
-            if u:
-                db.session.delete(u)
-                db.session.commit()
+            for uid in (user_id, c_id):
+                u = db.session.get(User, uid) if hasattr(db.session, "get") else User.query.get(uid)
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
 
     def test_15_watermark_in_appointment_letter_and_certificate(self):
         """QA Test: Wingroo logo watermark renders in appointment letter and certificate PDFs"""
@@ -660,7 +682,16 @@ class BackendQATestCase(unittest.TestCase):
             db.session.commit()
 
     def test_21_counseller_workflow_and_admin_lock(self):
-        """QA Test: Counseller login (counseller@iie / 123), payment save, send-to-admin & Admin approval lock"""
+        """QA Test: Removed default counseller@iie, Admin-created Counseller payment save, send-to-admin & Admin lock"""
+        # Confirm hardcoded default counseller@iie / 123 no longer works
+        with self.app.app_context():
+            old = User.query.filter(db.func.lower(User.email) == "counseller@iie").first()
+            if old:
+                db.session.delete(old)
+                db.session.commit()
+        old_login = self.client.post("/api/auth/login/", json={"email": "counseller@iie", "password": "123"})
+        self.assertEqual(old_login.status_code, 401)
+
         test_email = "counseller_flow_qa@wingrootech.com"
         with self.app.app_context():
             u = User.query.filter_by(email=test_email).first()
@@ -689,12 +720,9 @@ class BackendQATestCase(unittest.TestCase):
         self.assertEqual(reg.status_code, 201)
         cid = reg.get_json()["user"]["id"]
 
-        # 2. Counseller login with default credentials counseller@iie / 123
-        c_login = self.client.post("/api/auth/login/", json={"email": "counseller@iie", "password": "123"})
-        self.assertEqual(c_login.status_code, 200)
-        c_data = c_login.get_json()
+        # 2. Admin-created Counseller login
+        c_id, c_headers, c_data = self._create_and_login_counseller("t21_c@wingrootech.com", "pass21", branch="Hopes")
         self.assertEqual(c_data["user"]["role"], "COUNSELLER")
-        c_headers = {"Authorization": f"Bearer {c_data['access']}"}
 
         # 3. Counseller cannot hit Admin approve endpoint directly
         self.assertEqual(
@@ -750,9 +778,10 @@ class BackendQATestCase(unittest.TestCase):
 
         # Cleanup
         with self.app.app_context():
-            u = User.query.filter_by(id=cid).first()
-            if u:
-                db.session.delete(u)
+            for uid in (cid, c_id):
+                u = User.query.filter_by(id=uid).first()
+                if u:
+                    db.session.delete(u)
             db.session.commit()
 
     def test_22_admin_certificates_filter(self):
@@ -962,8 +991,7 @@ class BackendQATestCase(unittest.TestCase):
         self.assertEqual(self.client.get("/api/student/receipt/", headers=s_headers).status_code, 403)
 
         # Counseller sends with Rs. 300 Cash
-        c_login = self.client.post("/api/auth/login/", json={"email": "counseller@iie", "password": "123"})
-        c_headers = {"Authorization": f"Bearer {c_login.get_json()['access']}"}
+        c_id, c_headers, _ = self._create_and_login_counseller("t24_c@wingrootech.com", "pass24", branch="100ft")
         send = self.client.post(
             f"/api/counseller/students/{sid}/send-to-admin/",
             json={"payment_method": "Cash", "payment_amount": "300"},
@@ -990,9 +1018,10 @@ class BackendQATestCase(unittest.TestCase):
 
         # Cleanup
         with self.app.app_context():
-            u = User.query.filter_by(id=sid).first()
-            if u:
-                db.session.delete(u)
+            for uid in (sid, c_id):
+                u = User.query.filter_by(id=uid).first()
+                if u:
+                    db.session.delete(u)
             db.session.commit()
 
     def test_25_consolidated_report_and_exports(self):
@@ -1027,8 +1056,7 @@ class BackendQATestCase(unittest.TestCase):
             self.assertEqual(r.status_code, 201)
             s_ids.append(r.get_json()["user"]["id"])
 
-        c_login = self.client.post("/api/auth/login/", json={"email": "counseller@iie", "password": "123"})
-        c_headers = {"Authorization": f"Bearer {c_login.get_json()['access']}"}
+        c_id, c_headers, _ = self._create_and_login_counseller("t25_c@wingrootech.com", "pass25", branch="ALL")
         self.client.post(f"/api/counseller/students/{s_ids[0]}/send-to-admin/", json={"payment_method": "Cash", "payment_amount": "300"}, headers=c_headers)
         self.client.post(f"/api/counseller/students/{s_ids[1]}/send-to-admin/", json={"payment_method": "UPI", "payment_amount": "700"}, headers=c_headers)
 
@@ -1052,7 +1080,7 @@ class BackendQATestCase(unittest.TestCase):
         self.assertTrue(pdf_res.data.startswith(b"%PDF"))
 
         with self.app.app_context():
-            for sid in s_ids:
+            for sid in [*s_ids, c_id]:
                 u = User.query.filter_by(id=sid).first()
                 if u:
                     db.session.delete(u)
