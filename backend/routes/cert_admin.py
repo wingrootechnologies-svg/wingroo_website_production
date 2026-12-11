@@ -51,7 +51,23 @@ def _counseller_enforced_branch():
 def _candidate_branch(user):
     p = getattr(user, "profile", None)
     i = getattr(user, "internship", None)
-    return (getattr(p, "branch", None) or getattr(i, "branch", None) or "100ft").strip()
+    return (getattr(p, "branch", None) or getattr(i, "branch", None) or "100ft").strip() or "100ft"
+
+
+def _branch_filter_clause(branch_str):
+    b_low = branch_str.strip().lower()
+    conds = [
+        db.func.lower(StudentProfile.branch) == b_low,
+        db.func.lower(Internship.branch) == b_low,
+    ]
+    if b_low == "100ft":
+        conds.extend([
+            StudentProfile.branch.is_(None),
+            StudentProfile.branch == "",
+            Internship.branch.is_(None),
+            Internship.branch == "",
+        ])
+    return db.or_(*conds)
 
 
 def _parse_iso_date(raw):
@@ -102,12 +118,7 @@ def _students_list_payload(host_url, enforced_branch=None):
 
     branch_filter = enforced_branch or request.args.get("branch", "").strip()
     if branch_filter:
-        query = query.filter(
-            db.or_(
-                StudentProfile.branch == branch_filter,
-                Internship.branch == branch_filter,
-            )
-        )
+        query = query.filter(_branch_filter_clause(branch_filter))
 
     duration_filter = request.args.get("duration", "").strip()
     if duration_filter:
@@ -133,10 +144,7 @@ def _students_list_payload(host_url, enforced_branch=None):
     total_base = User.query.filter_by(role="STUDENT")
     if enforced_branch:
         total_base = total_base.join(StudentProfile, User.profile).join(Internship, User.internship).filter(
-            db.or_(
-                StudentProfile.branch == enforced_branch,
-                Internship.branch == enforced_branch,
-            )
+            _branch_filter_clause(enforced_branch)
         )
     total_candidates = total_base.count()
     total_count = query.count()
@@ -497,12 +505,7 @@ def certificates():
 
     branch_filter = (request.args.get("branch") or "").strip()
     if branch_filter:
-        query = query.filter(
-            db.or_(
-                StudentProfile.branch == branch_filter,
-                Internship.branch == branch_filter,
-            )
-        )
+        query = query.filter(_branch_filter_clause(branch_filter))
 
     start_d = _parse_iso_date(request.args.get("start_date", ""))
     end_d = _parse_iso_date(request.args.get("end_date", ""))
@@ -724,7 +727,7 @@ def counseller_dashboard():
     internships_query = Internship.query.join(User, Internship.student_id == User.id).outerjoin(StudentProfile, User.id == StudentProfile.user_id)
 
     if enforced_branch:
-        branch_cond = db.or_(StudentProfile.branch == enforced_branch, Internship.branch == enforced_branch)
+        branch_cond = _branch_filter_clause(enforced_branch)
         students_query = students_query.filter(branch_cond)
         internships_query = internships_query.filter(branch_cond)
 
@@ -1008,8 +1011,12 @@ def admin_student_receipt(pk):
     internship = resolve_target_internship(pk)
     if not internship or not internship.student:
         return jsonify({"detail": "Candidate or internship not found."}), 404
-    if not getattr(internship, "sent_to_admin", False) or not getattr(internship, "receipt_number", None):
+    if not getattr(internship, "sent_to_admin", False):
         return jsonify({"detail": "Receipt has not been generated yet. Counseller must send candidate to Admin first."}), 404
+    if not getattr(internship, "receipt_number", None):
+        internship.receipt_number = f"WR-RCP-{date.today().year}-{internship.id:04d}"
+        internship.receipt_generated_at = internship.sent_to_admin_at or datetime.now(timezone.utc)
+        db.session.commit()
 
     user = internship.student
     from services.receipt_pdf import render_internship_receipt_pdf
@@ -1095,8 +1102,9 @@ def _build_consolidated_report_data():
         is_sent = bool(getattr(i, "sent_to_admin", False))
         is_approved = (i.status in ["APPROVED", "IN_PROGRESS", "COMPLETED", "CERTIFICATE_ISSUED"]) if i else False
         pm = getattr(i, "payment_method", None) or ""
+        raw_amt = str(getattr(i, "payment_amount", None) or "").replace(",", "").replace("₹", "").replace("Rs.", "").strip()
         try:
-            amt = float(getattr(i, "payment_amount", None) or 0)
+            amt = float(raw_amt) if raw_amt else 0.0
         except (TypeError, ValueError):
             amt = 0.0
 

@@ -1238,6 +1238,111 @@ class BackendQATestCase(unittest.TestCase):
                     db.session.delete(u)
             db.session.commit()
 
+    def test_28_legacy_data_and_receipt_logo_layout(self):
+        """
+        Verify existing pre-update records auto-backfill missing receipt_number,
+        normalize legacy statuses / branches, and render the Wingroo logo + full
+        candidate details aligned cleanly from the sheet midpoint.
+        """
+        from datetime import date, datetime
+        from io import BytesIO
+        import uuid
+        from pypdf import PdfReader
+
+        suffix = uuid.uuid4().hex[:6]
+        email = f"legacy_compat_{suffix}@wingroo-test.local"
+        reg_no = f"LEG-{suffix}"
+
+        with self.app.app_context():
+            user = User(
+                email=email,
+                full_name="Legacy Candidate Fullname",
+                role="STUDENT",
+                is_active=True,
+            )
+            user.set_password("Pass@123")
+            db.session.add(user)
+            db.session.flush()
+
+            prof = StudentProfile(
+                user_id=user.id,
+                candidate_type="COLLEGE_INTERN",
+                register_number=reg_no,
+                gender="Male",
+                mobile_number="9876500112",
+                college_name="Dr. N.G.P Institute of Technology",
+                department="Computer Science and Engineering",
+                course="B.E CSE",
+                branch=None,  # Legacy blank branch should match '100ft'
+                internship_mode="Offline",
+                duration="15_DAYS",
+            )
+            db.session.add(prof)
+            intern = Internship(
+                student_id=user.id,
+                project_name="Full Stack Web Development",
+                branch=None,
+                duration="15_DAYS",
+                internship_mode="Offline",
+                start_date=date(2026, 11, 1),
+                end_date=date(2026, 11, 15),
+                status="APPROVED",  # Legacy status
+                payment_method="Cash",
+                payment_amount="300",
+                sent_to_admin=True,
+                sent_to_admin_at=datetime(2026, 11, 1, 10, 0, 0),
+                receipt_number=None,  # Legacy missing receipt number
+                counseller_name="Legacy Counseller",
+            )
+            db.session.add(intern)
+            db.session.commit()
+            sid = user.id
+
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+
+        # 1) Listing in admin candidates should find legacy branch='' under 100ft and backfill receipt_number
+        list_res = self.client.get(f"/api/admin/students/?branch=100FT&search={reg_no}", headers=admin_headers)
+        self.assertEqual(list_res.status_code, 200)
+        rows = list_res.get_json()["results"]
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0]["receipt_number"].startswith("WR-RCP-"))
+        self.assertEqual(rows[0]["branch"], "100ft")
+        self.assertEqual(rows[0]["status"], "IN_PROGRESS")
+
+        # 2) Admin receipt endpoint renders valid PDF containing logo XObject and complete candidate details
+        rcp = self.client.get(f"/api/admin/students/{sid}/receipt/", headers=admin_headers)
+        self.assertEqual(rcp.status_code, 200)
+        reader = PdfReader(BytesIO(rcp.data))
+        page = reader.pages[0]
+        text = page.extract_text() or ""
+        self.assertGreater(len(page.images), 0, "Expected Wingroo logo image in receipt PDF")
+        for expected_fragment in (
+            "Candidate Category",
+            "Register Number",
+            "Gender",
+            "Mobile Number",
+            "Department / Course",
+            "Mode & Schedule",
+            "9876500112",
+            "Computer Science and Engineering",
+            "Legacy Candidate Fullname",
+        ):
+            self.assertIn(expected_fragment, text)
+
+        # 3) Student login can also access /api/student/receipt/ for legacy APPROVED + sent_to_admin record
+        login_res = self.client.post("/api/auth/login/", json={"email": email, "password": "Pass@123"})
+        self.assertEqual(login_res.status_code, 200)
+        s_token = login_res.get_json()["access"]
+        s_rcp = self.client.get("/api/student/receipt/", headers={"Authorization": f"Bearer {s_token}"})
+        self.assertEqual(s_rcp.status_code, 200)
+        self.assertTrue(s_rcp.data.startswith(b"%PDF"))
+
+        with self.app.app_context():
+            u = User.query.filter_by(id=sid).first()
+            if u:
+                db.session.delete(u)
+            db.session.commit()
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(BackendQATestCase)
