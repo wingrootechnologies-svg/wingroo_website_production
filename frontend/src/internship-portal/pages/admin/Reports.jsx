@@ -5,6 +5,7 @@ import { BRANCH_OPTIONS } from "../../components/StudentFields";
 
 export default function Reports() {
   const [filters, setFilters] = useState({
+    search: "",
     branch: "",
     payment_method: "",
     start_date: "",
@@ -19,7 +20,8 @@ export default function Reports() {
     setData(null);
     const params = {};
     Object.entries(currentFilters).forEach(([k, v]) => {
-      if (v) params[k] = v;
+      const cleaned = typeof v === "string" ? v.trim() : v;
+      if (cleaned) params[k] = cleaned;
     });
     try {
       const res = await api.get("/admin/reports/consolidated/", { params });
@@ -103,8 +105,24 @@ export default function Reports() {
       </div>
 
       <section className="card p-4 mb-4">
-        <div className="row g-3">
+        <form
+          className="row g-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            loadReport(filters);
+          }}
+        >
           <div className="col-md-3">
+            <label className="form-label" htmlFor="rep-search">Candidate Name / Reg No</label>
+            <input
+              id="rep-search"
+              className="form-control"
+              placeholder="Enter candidate name, email or reg no"
+              value={filters.search}
+              onChange={(e) => setFilters({ ...filters, search: e.target.value })}
+            />
+          </div>
+          <div className="col-md-2">
             <label className="form-label" htmlFor="rep-branch">Branch</label>
             <select
               id="rep-branch"
@@ -120,7 +138,7 @@ export default function Reports() {
               ))}
             </select>
           </div>
-          <div className="col-md-3">
+          <div className="col-md-2">
             <label className="form-label" htmlFor="rep-pm">Payment Method</label>
             <select
               id="rep-pm"
@@ -143,30 +161,33 @@ export default function Reports() {
               onChange={(e) => updateFilter("start_date", e.target.value)}
             />
           </div>
-          <div className="col-md-2">
+          <div className="col-md-3">
             <label className="form-label" htmlFor="rep-end">End / To Date</label>
-            <input
-              id="rep-end"
-              type="date"
-              className="form-control"
-              value={filters.end_date}
-              onChange={(e) => updateFilter("end_date", e.target.value)}
-            />
+            <div className="d-flex gap-2">
+              <input
+                id="rep-end"
+                type="date"
+                className="form-control"
+                value={filters.end_date}
+                onChange={(e) => updateFilter("end_date", e.target.value)}
+              />
+              <button type="submit" className="btn btn-primary text-nowrap">
+                Filter
+              </button>
+              <button
+                type="button"
+                className="btn btn-light"
+                onClick={() => {
+                  const reset = { search: "", branch: "", payment_method: "", start_date: "", end_date: "" };
+                  setFilters(reset);
+                  loadReport(reset);
+                }}
+              >
+                Clear
+              </button>
+            </div>
           </div>
-          <div className="col-md-2 d-flex align-items-end">
-            <button
-              type="button"
-              className="btn btn-light w-100"
-              onClick={() => {
-                const reset = { branch: "", payment_method: "", start_date: "", end_date: "" };
-                setFilters(reset);
-                loadReport(reset);
-              }}
-            >
-              Clear
-            </button>
-          </div>
-        </div>
+        </form>
       </section>
 
       <Notice message={error} />

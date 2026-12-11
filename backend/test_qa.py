@@ -1079,6 +1079,14 @@ class BackendQATestCase(unittest.TestCase):
         self.assertGreaterEqual(rj["summary"]["total_amount_collected"], 1000.0)
         self.assertTrue(any(b["branch"] == "Hopes" and b["cash_amount"] >= 300.0 for b in rj["branch_wise"]))
 
+        # Name-wise filter on consolidated report
+        rep_name = self.client.get("/api/admin/reports/consolidated/?search=Report%20Hopes", headers=admin_headers)
+        self.assertEqual(rep_name.status_code, 200)
+        rnj = rep_name.get_json()
+        self.assertEqual(rnj["summary"]["total_candidates"], 1)
+        self.assertEqual(rnj["summary"]["cash_amount"], 300.0)
+        self.assertEqual(rnj["summary"]["upi_amount"], 0.0)
+
         csv_res = self.client.get("/api/admin/reports/consolidated/export/?format=csv", headers=admin_headers)
         self.assertEqual(csv_res.status_code, 200)
         self.assertIn("text/csv", csv_res.content_type)

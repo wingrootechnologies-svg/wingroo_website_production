@@ -17,9 +17,32 @@ const EMPTY_FORM = {
   address: "",
 };
 
-function OptionalProfileFields({ values, onChange, idPrefix, colClass = "col-md-4" }) {
+function CounsellerFormFields({
+  values,
+  onChange,
+  idPrefix,
+  colClass = "col-md-4",
+  isEdit = false,
+}) {
   return (
     <>
+      <div className="col-12">
+        <div className="small fw-bold text-uppercase text-secondary border-bottom pb-1">
+          Personal &amp; Work Details
+        </div>
+      </div>
+      <div className={colClass}>
+        <label className="form-label" htmlFor={`${idPrefix}-name`}>Full Name</label>
+        <input
+          id={`${idPrefix}-name`}
+          className="form-control"
+          placeholder="Enter full name"
+          autoComplete="off"
+          value={values.full_name || ""}
+          onChange={(e) => onChange({ ...values, full_name: e.target.value })}
+          required
+        />
+      </div>
       <div className={colClass}>
         <label className="form-label" htmlFor={`${idPrefix}-phone`}>
           Mobile Number <small className="text-secondary">(Optional)</small>
@@ -61,6 +84,18 @@ function OptionalProfileFields({ values, onChange, idPrefix, colClass = "col-md-
         </select>
       </div>
       <div className={colClass}>
+        <label className="form-label" htmlFor={`${idPrefix}-qualification`}>
+          Qualification <small className="text-secondary">(Optional)</small>
+        </label>
+        <input
+          id={`${idPrefix}-qualification`}
+          className="form-control"
+          placeholder="Enter qualification"
+          value={values.qualification || ""}
+          onChange={(e) => onChange({ ...values, qualification: e.target.value })}
+        />
+      </div>
+      <div className={colClass}>
         <label className="form-label" htmlFor={`${idPrefix}-designation`}>
           Designation <small className="text-secondary">(Optional)</small>
         </label>
@@ -73,16 +108,22 @@ function OptionalProfileFields({ values, onChange, idPrefix, colClass = "col-md-
         />
       </div>
       <div className={colClass}>
-        <label className="form-label" htmlFor={`${idPrefix}-qualification`}>
-          Qualification <small className="text-secondary">(Optional)</small>
-        </label>
-        <input
-          id={`${idPrefix}-qualification`}
-          className="form-control"
-          placeholder="Enter qualification"
-          value={values.qualification || ""}
-          onChange={(e) => onChange({ ...values, qualification: e.target.value })}
-        />
+        <label className="form-label" htmlFor={`${idPrefix}-branch`}>Assigned Branch</label>
+        <select
+          id={`${idPrefix}-branch`}
+          className="form-select"
+          value={values.branch || ""}
+          onChange={(e) => onChange({ ...values, branch: e.target.value })}
+          required
+        >
+          <option value="">Select branch</option>
+          {BRANCH_OPTIONS.map(([val, label]) => (
+            <option key={val} value={val}>
+              {label}
+            </option>
+          ))}
+          <option value="ALL">All Branches</option>
+        </select>
       </div>
       <div className={colClass}>
         <label className="form-label" htmlFor={`${idPrefix}-joining`}>
@@ -106,6 +147,44 @@ function OptionalProfileFields({ values, onChange, idPrefix, colClass = "col-md-
           placeholder="Enter address"
           value={values.address || ""}
           onChange={(e) => onChange({ ...values, address: e.target.value })}
+        />
+      </div>
+
+      <div className="col-12 mt-4">
+        <div className="small fw-bold text-uppercase text-secondary border-bottom pb-1">
+          Login Credentials
+        </div>
+      </div>
+      <div className={isEdit ? "col-md-6" : "col-md-6"}>
+        <label className="form-label" htmlFor={`${idPrefix}-email`}>Username / Email (Login &amp; Mail)</label>
+        <input
+          id={`${idPrefix}-email`}
+          type="text"
+          className="form-control"
+          placeholder="Enter username or email"
+          autoComplete="off"
+          value={values.email || ""}
+          onChange={(e) => onChange({ ...values, email: e.target.value })}
+          required
+        />
+      </div>
+      <div className={isEdit ? "col-md-6" : "col-md-6"}>
+        <label className="form-label" htmlFor={`${idPrefix}-pass`}>
+          {isEdit ? (
+            <>New Password <small className="text-secondary">(Optional)</small></>
+          ) : (
+            "Password"
+          )}
+        </label>
+        <input
+          id={`${idPrefix}-pass`}
+          type="password"
+          className="form-control"
+          placeholder={isEdit ? "Enter new password" : "Enter password"}
+          autoComplete="new-password"
+          value={values.password || ""}
+          onChange={(e) => onChange({ ...values, password: e.target.value })}
+          required={!isEdit}
         />
       </div>
     </>
@@ -223,64 +302,8 @@ export default function Counsellors() {
           <i className="bi bi-person-plus-fill me-2 text-primary"></i>Add New Counseller
         </h2>
         <form className="row g-3" onSubmit={handleCreate} autoComplete="off">
-          <div className="col-md-4">
-            <label className="form-label" htmlFor="cn-name">Full Name</label>
-            <input
-              id="cn-name"
-              className="form-control"
-              placeholder="Enter full name"
-              autoComplete="off"
-              value={form.full_name}
-              onChange={(e) => setForm({ ...form, full_name: e.target.value })}
-              required
-            />
-          </div>
-          <div className="col-md-4">
-            <label className="form-label" htmlFor="cn-email">Username / Email (Login &amp; Mail)</label>
-            <input
-              id="cn-email"
-              type="text"
-              className="form-control"
-              placeholder="Enter username or email"
-              autoComplete="off"
-              value={form.email}
-              onChange={(e) => setForm({ ...form, email: e.target.value })}
-              required
-            />
-          </div>
-          <div className="col-md-4">
-            <label className="form-label" htmlFor="cn-branch">Assigned Branch</label>
-            <select
-              id="cn-branch"
-              className="form-select"
-              value={form.branch}
-              onChange={(e) => setForm({ ...form, branch: e.target.value })}
-              required
-            >
-              <option value="">Select branch</option>
-              {BRANCH_OPTIONS.map(([val, label]) => (
-                <option key={val} value={val}>
-                  {label}
-                </option>
-              ))}
-              <option value="ALL">All Branches</option>
-            </select>
-          </div>
-          <div className="col-md-4">
-            <label className="form-label" htmlFor="cn-pass">Password</label>
-            <input
-              id="cn-pass"
-              type="password"
-              className="form-control"
-              placeholder="Enter password"
-              autoComplete="new-password"
-              value={form.password}
-              onChange={(e) => setForm({ ...form, password: e.target.value })}
-              required
-            />
-          </div>
-          <OptionalProfileFields values={form} onChange={setForm} idPrefix="cn" colClass="col-md-4" />
-          <div className="col-12 d-flex justify-content-end">
+          <CounsellerFormFields values={form} onChange={setForm} idPrefix="cn" colClass="col-md-4" />
+          <div className="col-12 d-flex justify-content-end mt-2">
             <button className="btn btn-primary px-4" disabled={busy}>
               <i className="bi bi-envelope-paper me-2"></i>
               {busy ? "Creating…" : "Create & Send Email"}
@@ -380,56 +403,8 @@ export default function Counsellors() {
           >
             <h2 className="h5 mb-3">Edit Counseller Profile</h2>
             <form onSubmit={handleUpdate} className="row g-3" autoComplete="off">
-              <div className="col-md-6">
-                <label className="form-label">Full Name</label>
-                <input
-                  className="form-control"
-                  placeholder="Enter full name"
-                  value={editForm.full_name || ""}
-                  onChange={(e) => setEditForm({ ...editForm, full_name: e.target.value })}
-                  required
-                />
-              </div>
-              <div className="col-md-6">
-                <label className="form-label">Username / Email</label>
-                <input
-                  className="form-control"
-                  placeholder="Enter username or email"
-                  value={editForm.email || ""}
-                  onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
-                  required
-                />
-              </div>
-              <div className="col-md-6">
-                <label className="form-label">Assigned Branch</label>
-                <select
-                  className="form-select"
-                  value={editForm.branch || ""}
-                  onChange={(e) => setEditForm({ ...editForm, branch: e.target.value })}
-                  required
-                >
-                  <option value="">Select branch</option>
-                  {BRANCH_OPTIONS.map(([val, label]) => (
-                    <option key={val} value={val}>
-                      {label}
-                    </option>
-                  ))}
-                  <option value="ALL">All Branches</option>
-                </select>
-              </div>
-              <div className="col-md-6">
-                <label className="form-label">New Password <small className="text-secondary">(Optional)</small></label>
-                <input
-                  type="password"
-                  className="form-control"
-                  placeholder="Enter new password"
-                  autoComplete="new-password"
-                  value={editForm.password || ""}
-                  onChange={(e) => setEditForm({ ...editForm, password: e.target.value })}
-                />
-              </div>
-              <OptionalProfileFields values={editForm} onChange={setEditForm} idPrefix="ed" colClass="col-md-6" />
-              <div className="col-12 d-flex gap-4">
+              <CounsellerFormFields values={editForm} onChange={setEditForm} idPrefix="ed" colClass="col-md-6" isEdit />
+              <div className="col-12 d-flex gap-4 mt-2">
                 <label className="form-check">
                   <input
                     type="checkbox"
