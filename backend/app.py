@@ -109,7 +109,18 @@ def create_app():
         try:
             db.create_all()
             with db.engine.connect() as conn:
-                for col_def in ["active_session_id VARCHAR(100) DEFAULT NULL", "active_session_time DATETIME DEFAULT NULL", "phone VARCHAR(20) DEFAULT NULL", "branch VARCHAR(50) DEFAULT NULL"]:
+                for col_def in [
+                    "active_session_id VARCHAR(100) DEFAULT NULL",
+                    "active_session_time DATETIME DEFAULT NULL",
+                    "phone VARCHAR(20) DEFAULT NULL",
+                    "branch VARCHAR(50) DEFAULT NULL",
+                    "dob VARCHAR(20) DEFAULT NULL",
+                    "gender VARCHAR(20) DEFAULT NULL",
+                    "designation VARCHAR(100) DEFAULT NULL",
+                    "qualification VARCHAR(120) DEFAULT NULL",
+                    "joining_date VARCHAR(20) DEFAULT NULL",
+                    "address VARCHAR(255) DEFAULT NULL",
+                ]:
                     try:
                         conn.execute(db.text(f"ALTER TABLE accounts_user ADD COLUMN {col_def}"))
                         conn.commit()

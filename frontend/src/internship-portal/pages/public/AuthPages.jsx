@@ -435,7 +435,7 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
                       type="text"
                       autoComplete="username"
                       value={values.email}
-                      placeholder="e.g. candidate@example.com or WIN-XXXX"
+                      placeholder="Enter email or register number"
                       onChange={(e) => setValues({ ...values, email: e.target.value })}
                       required
                     />
@@ -656,7 +656,7 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
                 type="text"
                 autoComplete="username"
                 value={values.email}
-                placeholder="e.g. counseller@wingrootech.com"
+                placeholder="Enter username or email"
                 onChange={(e) => setValues({ ...values, email: e.target.value })}
                 required
               />

@@ -894,19 +894,19 @@ class BackendQATestCase(unittest.TestCase):
             self.assertEqual(r.status_code, 201)
             s_ids[br] = r.get_json()["user"]["id"]
 
-        # Admin creates Hopes Counseller
+        # Admin creates Hopes Counseller without optional fields (phone, dob, gender, designation, address...)
         from unittest.mock import patch
         sent_creds = []
         with patch("services.email_service.async_send_counseller_credentials", side_effect=lambda p: sent_creds.append(p)):
             cr = self.client.post("/api/admin/counsellors/", json={
-                "full_name": "Priya Hopes",
+                "full_name": "Hopes Coordinator",
                 "email": c_email,
-                "phone": "9988776655",
                 "branch": "Hopes",
                 "password": "pass123",
             }, headers=admin_headers)
         self.assertEqual(cr.status_code, 201)
         c_id = cr.get_json()["counseller"]["id"]
+        self.assertEqual(cr.get_json()["counseller"]["dob"], "")
         self.assertEqual(len(sent_creds), 1)
         self.assertEqual(sent_creds[0]["branch"], "Hopes")
         self.assertEqual(sent_creds[0]["password"], "pass123")
@@ -935,17 +935,27 @@ class BackendQATestCase(unittest.TestCase):
         )
         self.assertEqual(deny.status_code, 403)
 
-        # Admin edits counsellor profile + password, and Counseller self-profile edit works
+        # Admin edits counsellor profile + optional DOB/designation/gender, and Counseller self-profile edit works
         upd = self.client.put(f"/api/admin/counsellors/{c_id}/", json={
-            "full_name": "Priya Updated",
+            "full_name": "Hopes Coordinator Updated",
             "branch": "Hopes",
+            "dob": "1998-05-14",
+            "gender": "Female",
+            "designation": "Academic Counsellor",
+            "qualification": "MBA",
+            "joining_date": "2026-01-10",
+            "address": "Peelamedu, Coimbatore",
         }, headers=admin_headers)
         self.assertEqual(upd.status_code, 200)
-        self.assertEqual(upd.get_json()["counseller"]["full_name"], "Priya Updated")
+        uc = upd.get_json()["counseller"]
+        self.assertEqual(uc["full_name"], "Hopes Coordinator Updated")
+        self.assertEqual(uc["dob"], "1998-05-14")
+        self.assertEqual(uc["designation"], "Academic Counsellor")
 
-        self_upd = self.client.put("/api/counseller/profile/", json={"phone": "9000090000"}, headers=c_headers)
+        self_upd = self.client.put("/api/counseller/profile/", json={"phone": "9000090000", "dob": "1998-05-15"}, headers=c_headers)
         self.assertEqual(self_upd.status_code, 200)
         self.assertEqual(self_upd.get_json()["phone"], "9000090000")
+        self.assertEqual(self_upd.get_json()["dob"], "1998-05-15")
 
         # Cleanup
         with self.app.app_context():

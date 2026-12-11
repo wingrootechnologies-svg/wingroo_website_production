@@ -732,6 +732,13 @@ def counseller_dashboard():
     })
 
 
+def _apply_optional_counseller_fields(user, data):
+    for field in ("phone", "dob", "gender", "designation", "qualification", "joining_date", "address"):
+        if field in data:
+            val = (str(data[field]).strip() if data[field] is not None else "") or None
+            setattr(user, field, val)
+
+
 @cert_admin_bp.route("/api/counseller/profile/", methods=["GET", "PUT"])
 @counseller_required
 def counseller_self_profile():
@@ -740,8 +747,7 @@ def counseller_self_profile():
         data = request.get_json() or {}
         if data.get("full_name"):
             user.full_name = str(data["full_name"]).strip()
-        if "phone" in data:
-            user.phone = (str(data["phone"]).strip() if data["phone"] is not None else None)
+        _apply_optional_counseller_fields(user, data)
         if data.get("password"):
             new_pw = str(data["password"]).strip()
             if len(new_pw) < 3:
@@ -749,11 +755,7 @@ def counseller_self_profile():
             user.set_password(new_pw)
         db.session.commit()
     return jsonify({
-        "id": user.id,
-        "full_name": user.full_name,
-        "email": user.email,
-        "phone": getattr(user, "phone", None) or "",
-        "branch": getattr(user, "branch", None) or "ALL",
+        **_counseller_dict(user),
         "role": user.role,
     })
 
@@ -852,6 +854,12 @@ def _counseller_dict(u):
         "email": u.email,
         "phone": getattr(u, "phone", None) or "",
         "branch": getattr(u, "branch", None) or "ALL",
+        "dob": getattr(u, "dob", None) or "",
+        "gender": getattr(u, "gender", None) or "",
+        "designation": getattr(u, "designation", None) or "",
+        "qualification": getattr(u, "qualification", None) or "",
+        "joining_date": getattr(u, "joining_date", None) or "",
+        "address": getattr(u, "address", None) or "",
         "is_active": bool(u.is_active),
         "created_at": u.created_at.isoformat() if u.created_at else None,
     }
@@ -888,12 +896,12 @@ def admin_counsellors():
     user = User(
         full_name=full_name,
         email=email,
-        phone=phone,
         branch=branch,
         role="COUNSELLER",
         is_staff=True,
         is_active=True,
     )
+    _apply_optional_counseller_fields(user, data)
     user.set_password(password)
     db.session.add(user)
     db.session.commit()
@@ -941,8 +949,7 @@ def admin_counsellor_detail(pk):
         if conflict:
             return jsonify({"detail": "Another user already uses this email/username."}), 400
         user.email = new_email
-    if "phone" in data:
-        user.phone = (str(data["phone"]).strip() if data["phone"] else None)
+    _apply_optional_counseller_fields(user, data)
     if data.get("branch"):
         user.branch = str(data["branch"]).strip()
     if "is_active" in data:

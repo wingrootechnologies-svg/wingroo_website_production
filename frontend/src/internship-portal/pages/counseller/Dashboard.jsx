@@ -8,7 +8,16 @@ export default function CounsellerDashboard() {
     [error, setError] = useState(""),
     [message, setMessage] = useState(""),
     [editingProfile, setEditingProfile] = useState(false),
-    [profileForm, setProfileForm] = useState({ full_name: "", phone: "", password: "" }),
+    [profileForm, setProfileForm] = useState({
+      full_name: "",
+      phone: "",
+      dob: "",
+      gender: "",
+      designation: "",
+      qualification: "",
+      address: "",
+      password: "",
+    }),
     [savingProfile, setSavingProfile] = useState(false);
 
   const location = useLocation();
@@ -25,6 +34,11 @@ export default function CounsellerDashboard() {
         setProfileForm({
           full_name: r.data.full_name || "",
           phone: r.data.phone || "",
+          dob: r.data.dob || "",
+          gender: r.data.gender || "",
+          designation: r.data.designation || "",
+          qualification: r.data.qualification || "",
+          address: r.data.address || "",
           password: "",
         })
       )
@@ -40,12 +54,22 @@ export default function CounsellerDashboard() {
       const payload = {
         full_name: profileForm.full_name,
         phone: profileForm.phone,
+        dob: profileForm.dob,
+        gender: profileForm.gender,
+        designation: profileForm.designation,
+        qualification: profileForm.qualification,
+        address: profileForm.address,
       };
       if (profileForm.password.trim()) payload.password = profileForm.password.trim();
       const res = await api.put("/counseller/profile/", payload);
       setProfileForm({
         full_name: res.data.full_name || "",
         phone: res.data.phone || "",
+        dob: res.data.dob || "",
+        gender: res.data.gender || "",
+        designation: res.data.designation || "",
+        qualification: res.data.qualification || "",
+        address: res.data.address || "",
         password: "",
       });
       try {
@@ -105,32 +129,84 @@ export default function CounsellerDashboard() {
       {editingProfile && (
         <section className="card p-4 my-3 border-primary">
           <h2 className="h5 mb-3">My Counseller Profile</h2>
-          <form onSubmit={handleSaveProfile} className="row g-3">
+          <form onSubmit={handleSaveProfile} className="row g-3" autoComplete="off">
             <div className="col-md-4">
               <label className="form-label">Full Name</label>
               <input
                 className="form-control"
+                placeholder="Enter full name"
                 value={profileForm.full_name}
                 onChange={(e) => setProfileForm({ ...profileForm, full_name: e.target.value })}
                 required
               />
             </div>
-            <div className="col-md-3">
-              <label className="form-label">Phone</label>
+            <div className="col-md-4">
+              <label className="form-label">Phone <small className="text-secondary">(Optional)</small></label>
               <input
                 className="form-control"
+                placeholder="Enter mobile number"
                 value={profileForm.phone}
                 onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
               />
             </div>
+            <div className="col-md-4">
+              <label className="form-label">Date of Birth <small className="text-secondary">(Optional)</small></label>
+              <input
+                type="date"
+                className="form-control"
+                value={profileForm.dob}
+                onChange={(e) => setProfileForm({ ...profileForm, dob: e.target.value })}
+              />
+            </div>
             <div className="col-md-3">
-              <label className="form-label">New Password (optional)</label>
+              <label className="form-label">Gender <small className="text-secondary">(Optional)</small></label>
+              <select
+                className="form-select"
+                value={profileForm.gender}
+                onChange={(e) => setProfileForm({ ...profileForm, gender: e.target.value })}
+              >
+                <option value="">Select gender</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div className="col-md-3">
+              <label className="form-label">Designation <small className="text-secondary">(Optional)</small></label>
+              <input
+                className="form-control"
+                placeholder="Enter designation"
+                value={profileForm.designation}
+                onChange={(e) => setProfileForm({ ...profileForm, designation: e.target.value })}
+              />
+            </div>
+            <div className="col-md-3">
+              <label className="form-label">Qualification <small className="text-secondary">(Optional)</small></label>
+              <input
+                className="form-control"
+                placeholder="Enter qualification"
+                value={profileForm.qualification}
+                onChange={(e) => setProfileForm({ ...profileForm, qualification: e.target.value })}
+              />
+            </div>
+            <div className="col-md-3">
+              <label className="form-label">New Password <small className="text-secondary">(Optional)</small></label>
               <input
                 type="password"
                 className="form-control"
-                placeholder="Keep current"
+                placeholder="Enter new password"
+                autoComplete="new-password"
                 value={profileForm.password}
                 onChange={(e) => setProfileForm({ ...profileForm, password: e.target.value })}
+              />
+            </div>
+            <div className="col-md-10">
+              <label className="form-label">Address <small className="text-secondary">(Optional)</small></label>
+              <input
+                className="form-control"
+                placeholder="Enter address"
+                value={profileForm.address}
+                onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
               />
             </div>
             <div className="col-md-2 d-flex align-items-end">
