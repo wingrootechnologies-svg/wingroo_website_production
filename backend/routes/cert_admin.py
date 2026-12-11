@@ -681,13 +681,22 @@ def admin_appointment_letter(pk):
 def _validate_counseller_payment(payment_method, payment_amount, require_both=False):
     pm = (str(payment_method).strip() if payment_method is not None else "")
     if pm:
-        pm_norm = {"cash": "Cash", "upi": "UPI"}.get(pm.lower())
+        pm_norm = {
+            "cash": "Cash",
+            "upi": "UPI",
+            "iie candidate intern": "IIE Candidate Intern",
+        }.get(pm.lower())
         if not pm_norm:
-            return None, None, "Payment method must be Cash or UPI."
+            return None, None, "Payment method must be Cash, UPI, or IIE Candidate Intern."
     else:
         pm_norm = None
 
+    if pm_norm == "IIE Candidate Intern":
+        return pm_norm, "Not needed", None
+
     amt_raw = (str(payment_amount).strip() if payment_amount is not None else "")
+    if amt_raw.lower() == "not needed":
+        amt_raw = ""
     amt_val = None
     if amt_raw:
         try:
@@ -699,7 +708,7 @@ def _validate_counseller_payment(payment_method, payment_amount, require_both=Fa
             return None, None, "Please enter a valid numeric amount."
 
     if require_both and (not pm_norm or not amt_val):
-        return None, None, "Please select Payment Method (Cash or UPI) and enter a valid Amount before sending to Admin."
+        return None, None, "Please select Payment Method (Cash, UPI, or IIE Candidate Intern) and enter a valid Amount before sending to Admin."
 
     return pm_norm, amt_val, None
 
@@ -799,7 +808,11 @@ def counseller_save_payment(pk):
 
     if "payment_method" in data:
         internship.payment_method = pm_norm
-    if "payment_amount" in data:
+        if pm_norm == "IIE Candidate Intern":
+            internship.payment_amount = "Not needed"
+        elif "payment_amount" not in data and (internship.payment_amount or "").strip().lower() == "not needed":
+            internship.payment_amount = None
+    if "payment_amount" in data or pm_norm == "IIE Candidate Intern":
         internship.payment_amount = amt_val
     db.session.commit()
 

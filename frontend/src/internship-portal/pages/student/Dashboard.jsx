@@ -634,7 +634,9 @@ export default function StudentDashboard() {
                     </div>
                     <div className="d-flex justify-content-between">
                       <span className="text-secondary">Amount Paid:</span>
-                      <strong className="text-success">₹{data.payment_amount || "0"}</strong>
+                      <strong className="text-success">
+                        {data.payment_amount === "Not needed" ? "Not needed" : `₹${data.payment_amount || "0"}`}
+                      </strong>
                     </div>
                   </div>
                   <div className="d-flex flex-column gap-2 mt-auto">
