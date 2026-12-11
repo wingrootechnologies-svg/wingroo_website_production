@@ -292,24 +292,8 @@ export default function StudentDetail() {
             </>
           )}
 
-          {data.status === "APPROVED" && (
+          {(data.status === "APPROVED" || data.status === "IN_PROGRESS") && (
             <>
-              <button
-                className="btn btn-primary d-flex align-items-center gap-2"
-                disabled={busy}
-                onClick={() =>
-                  perform(
-                    () =>
-                      api.patch(
-                        `/admin/internships/${data.internship_id}/status/`,
-                        { status: "IN_PROGRESS" },
-                      ),
-                    "Internship marked in progress.",
-                  )
-                }
-              >
-                <i className="bi bi-play-circle"></i> Mark in progress
-              </button>
               <button
                 className="btn btn-outline-secondary d-flex align-items-center gap-2"
                 disabled={busy}
@@ -350,25 +334,6 @@ export default function StudentDetail() {
             >
               <i className={`bi ${data.sent_to_admin ? "bi-check-circle-fill" : "bi-lock-fill"}`}></i>
               {data.sent_to_admin ? "Approve Candidate Now" : "Approve Locked (Awaiting Counseller)"}
-            </button>
-          )}
-
-          {data.status === "IN_PROGRESS" && (
-            <button
-              className="btn btn-primary"
-              disabled={busy}
-              onClick={() =>
-                perform(
-                  () =>
-                    api.patch(
-                      `/admin/internships/${data.internship_id}/status/`,
-                      { status: "COMPLETED" },
-                    ),
-                  "Internship marked completed.",
-                )
-              }
-            >
-              Mark completed
             </button>
           )}
 

@@ -74,7 +74,7 @@ export default function Students() {
           ...prev,
           results: prev.results.map((cand) =>
             cand.id === studentId
-              ? { ...cand, ...(res.data?.student || {}), status: "APPROVED" }
+              ? { ...cand, ...(res.data?.student || {}), status: res.data?.student?.status || "IN_PROGRESS" }
               : cand
           ),
         };
@@ -315,7 +315,6 @@ export default function Students() {
               {[
                 "REGISTERED",
                 "IN_PROGRESS",
-                "COMPLETED",
                 "CERTIFICATE_ISSUED",
               ].map((s) => (
                 <option key={s}>{s}</option>

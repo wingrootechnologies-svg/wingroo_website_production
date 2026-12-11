@@ -24,7 +24,9 @@ def dashboard():
 
     counts = {
         "Total students": User.query.filter_by(role="STUDENT").count(),
-        "Active internships": Internship.query.filter_by(status="IN_PROGRESS").count(),
+        "Active internships": Internship.query.filter(
+            Internship.status.in_(["IN_PROGRESS", "APPROVED"])
+        ).count(),
         "Completed internships": Internship.query.filter(
             Internship.status.in_(["COMPLETED", "CERTIFICATE_ISSUED"])
         ).count(),
@@ -82,8 +84,12 @@ def _students_list_payload(host_url, enforced_branch=None):
             )
         )
 
-    status_filter = request.args.get("status")
-    if status_filter:
+    status_filter = (request.args.get("status") or "").strip().upper()
+    if status_filter == "REGISTERED":
+        query = query.filter(Internship.status.in_(["REGISTERED", "PENDING_APPROVAL", "PENDING"]))
+    elif status_filter == "IN_PROGRESS":
+        query = query.filter(Internship.status.in_(["IN_PROGRESS", "APPROVED", "COMPLETED"]))
+    elif status_filter:
         query = query.filter(Internship.status == status_filter)
 
     cand_type = request.args.get("candidate_type")
@@ -350,7 +356,7 @@ def approve_candidate(pk):
 
     user = internship.student
     profile = user.profile
-    internship.status = "APPROVED"
+    internship.status = "IN_PROGRESS"
     db.session.commit()
 
     # Trigger official appointment letter email

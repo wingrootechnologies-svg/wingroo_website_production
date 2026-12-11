@@ -164,6 +164,8 @@ def create_app():
                         pass
                 try:
                     conn.execute(db.text("UPDATE internships_internship SET sent_to_admin = 0 WHERE sent_to_admin IS NULL"))
+                    conn.execute(db.text("UPDATE internships_internship SET status = 'IN_PROGRESS' WHERE status IN ('APPROVED', 'COMPLETED') AND id NOT IN (SELECT internship_id FROM certificates_certificate)"))
+                    conn.execute(db.text("UPDATE internships_internship SET status = 'CERTIFICATE_ISSUED' WHERE id IN (SELECT internship_id FROM certificates_certificate) AND status != 'CERTIFICATE_ISSUED'"))
                     conn.commit()
                 except Exception:
                     pass
