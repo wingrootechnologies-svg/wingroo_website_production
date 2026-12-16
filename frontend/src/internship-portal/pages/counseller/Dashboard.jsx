@@ -232,32 +232,54 @@ export default function CounsellerDashboard() {
         ))}
       </div>
       <section className="card p-4">
-        <div className="d-flex justify-content-between mb-3">
-          <h2 className="h5">Recent candidates</h2>
-          <Link to={`${prefix}/counseller/candidates`}>View all</Link>
+        <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+          <div>
+            <h2 className="h5 mb-0">Recent candidates &amp; Admin approval notifications</h2>
+            <small className="text-secondary">
+              Green = Approved by Admin · Red = Waiting for Admin Approval
+            </small>
+          </div>
+          <div className="d-flex gap-3">
+            <Link to={`${prefix}/counseller/leads`}>Website Leads</Link>
+            <Link to={`${prefix}/counseller/candidates`}>View all</Link>
+          </div>
         </div>
         {data.recent_students.length ? (
-          data.recent_students.map((s) => (
-            <div className="activity-row" key={s.id}>
-              <div>
-                <Link to={`${prefix}/counseller/candidates?search=${encodeURIComponent(s.email || s.full_name)}`}>
-                  {s.full_name}
-                </Link>
-                <small>
-                  {s.project_name} · {s.college_name}
-                </small>
+          data.recent_students.map((s) => {
+            const approved = ["IN_PROGRESS", "APPROVED", "CERTIFICATE_ISSUED", "COMPLETED"].includes(s.status);
+            return (
+              <div className="activity-row" key={s.id}>
+                <div>
+                  <Link to={`${prefix}/counseller/candidates?search=${encodeURIComponent(s.email || s.full_name)}`}>
+                    {s.full_name}
+                  </Link>
+                  <small>
+                    {s.project_name} · {s.college_name}
+                  </small>
+                </div>
+                <div className="d-flex align-items-center gap-2 flex-wrap">
+                  {approved ? (
+                    <span className="badge text-bg-success d-inline-flex align-items-center gap-1">
+                      <i className="bi bi-bell-fill"></i> Admin Approved
+                    </span>
+                  ) : (
+                    <span className="badge text-bg-danger d-inline-flex align-items-center gap-1">
+                      <i className="bi bi-exclamation-circle-fill"></i> Not Approved
+                    </span>
+                  )}
+                  {s.sent_to_admin ? (
+                    <span className="badge bg-success-subtle text-success border border-success-subtle d-inline-flex align-items-center gap-1">
+                      <i className="bi bi-check-circle-fill"></i> Sent to Admin
+                    </span>
+                  ) : (
+                    <span className="badge text-bg-warning text-dark d-inline-flex align-items-center gap-1">
+                      <i className="bi bi-clock-history"></i> Pending Send
+                    </span>
+                  )}
+                </div>
               </div>
-              {s.sent_to_admin ? (
-                <span className="badge text-bg-success d-inline-flex align-items-center gap-1">
-                  <i className="bi bi-check-circle-fill"></i> Sent to Admin
-                </span>
-              ) : (
-                <span className="badge text-bg-warning text-dark d-inline-flex align-items-center gap-1">
-                  <i className="bi bi-clock-history"></i> Pending Send
-                </span>
-              )}
-            </div>
-          ))
+            );
+          })
         ) : (
           <p className="text-secondary">New registrations will appear here.</p>
         )}

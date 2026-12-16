@@ -6,6 +6,7 @@ import { BRANCH_OPTIONS } from "../../components/StudentFields";
 const EMPTY_FORM = {
   full_name: "",
   email: "",
+  contact_email: "",
   phone: "",
   branch: "",
   password: "",
@@ -152,23 +153,36 @@ function CounsellerFormFields({
 
       <div className="col-12 mt-4">
         <div className="small fw-bold text-uppercase text-secondary border-bottom pb-1">
-          Login Credentials
+          Login Credentials &amp; Notification Email
         </div>
       </div>
-      <div className={isEdit ? "col-md-6" : "col-md-6"}>
-        <label className="form-label" htmlFor={`${idPrefix}-email`}>Username / Email (Login &amp; Mail)</label>
+      <div className="col-md-4">
+        <label className="form-label" htmlFor={`${idPrefix}-email`}>Username (Login ID)</label>
         <input
           id={`${idPrefix}-email`}
           type="text"
           className="form-control"
-          placeholder="Enter username or email"
+          placeholder="Enter login username"
           autoComplete="off"
           value={values.email || ""}
           onChange={(e) => onChange({ ...values, email: e.target.value })}
           required
         />
       </div>
-      <div className={isEdit ? "col-md-6" : "col-md-6"}>
+      <div className="col-md-4">
+        <label className="form-label" htmlFor={`${idPrefix}-contact-email`}>Email Address (Receives Credentials)</label>
+        <input
+          id={`${idPrefix}-contact-email`}
+          type="email"
+          className="form-control"
+          placeholder="Enter counsellor email"
+          autoComplete="off"
+          value={values.contact_email || ""}
+          onChange={(e) => onChange({ ...values, contact_email: e.target.value })}
+          required={!isEdit}
+        />
+      </div>
+      <div className="col-md-4">
         <label className="form-label" htmlFor={`${idPrefix}-pass`}>
           {isEdit ? (
             <>New Password <small className="text-secondary">(Optional)</small></>
@@ -237,6 +251,7 @@ export default function Counsellors() {
     setEditForm({
       full_name: c.full_name || "",
       email: c.email || "",
+      contact_email: c.contact_email || (c.email && c.email.includes("@") ? c.email : ""),
       phone: c.phone || "",
       branch: c.branch || "",
       dob: c.dob || "",
@@ -325,7 +340,8 @@ export default function Counsellors() {
               <thead>
                 <tr>
                   <th>Name &amp; Details</th>
-                  <th>Username / Email</th>
+                  <th>Username</th>
+                  <th>Email</th>
                   <th>Phone</th>
                   <th>Assigned Branch</th>
                   <th>Status</th>
@@ -351,6 +367,7 @@ export default function Counsellors() {
                       )}
                     </td>
                     <td>{c.email}</td>
+                    <td>{c.contact_email || (c.email?.includes("@") ? c.email : "—")}</td>
                     <td>{c.phone || "—"}</td>
                     <td>
                       <span className="badge bg-secondary-subtle text-dark border px-2 py-1">

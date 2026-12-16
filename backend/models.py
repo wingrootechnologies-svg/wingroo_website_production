@@ -19,6 +19,7 @@ class User(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     email = db.Column(db.String(254), unique=True, nullable=False, index=True)
+    contact_email = db.Column(db.String(254), nullable=True)
     password = db.Column(db.String(255), nullable=False)
     full_name = db.Column(db.String(120), nullable=False)
     phone = db.Column(db.String(20), nullable=True)
@@ -160,3 +161,21 @@ class CertificateSequence(db.Model):
 
     year = db.Column(db.Integer, primary_key=True)
     value = db.Column(db.Integer, default=0, nullable=False)
+
+
+class WebsiteLeadTracking(db.Model):
+    __tablename__ = "website_lead_tracking"
+
+    id = db.Column(db.Integer, primary_key=True)
+    source_type = db.Column(db.String(30), nullable=False, index=True)
+    source_id = db.Column(db.Integer, nullable=False, index=True)
+    status = db.Column(db.String(30), default="NEW", nullable=False)
+    followup_date = db.Column(db.String(20), nullable=True)
+    notes = db.Column(db.Text, nullable=True)
+    updated_by = db.Column(db.String(120), nullable=True)
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (
+        db.UniqueConstraint("source_type", "source_id", name="uq_website_lead_source"),
+    )

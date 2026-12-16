@@ -17,6 +17,7 @@ import Counsellors from "./pages/admin/Counsellors";
 import Reports from "./pages/admin/Reports";
 import CounsellerDashboard from "./pages/counseller/Dashboard";
 import CounsellerCandidates from "./pages/counseller/Candidates";
+import CounsellerLeads from "./pages/counseller/Leads";
 
 function getEffectiveUser(contextUser) {
   const candidate = contextUser || (() => {
@@ -142,6 +143,7 @@ export default function InternshipApp() {
           <Route element={<Protected role="COUNSELLER" />}>
             <Route path="counseller/dashboard" element={<CounsellerDashboard />} />
             <Route path="counseller/candidates" element={<CounsellerCandidates />} />
+            <Route path="counseller/leads" element={<CounsellerLeads />} />
           </Route>
           <Route
             path="*"

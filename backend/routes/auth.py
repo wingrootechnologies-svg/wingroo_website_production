@@ -323,8 +323,10 @@ def login():
     if not email or not password:
         return jsonify({"detail": "Must provide both email and password."}), 400
 
-    # Look up by email or register number
+    # Look up by email, contact_email (counsellers), or register number
     user = User.query.filter(db.func.lower(User.email) == email).first()
+    if not user:
+        user = User.query.filter(db.func.lower(User.contact_email) == email).first()
     if not user:
         profile = StudentProfile.query.filter(
             db.func.upper(StudentProfile.register_number) == email.upper()

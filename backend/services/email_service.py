@@ -810,7 +810,8 @@ def send_counseller_credentials_email(counseller_data):
         logger.warning("[Email Service] SMTP credentials not configured. Skipping counseller credentials email.")
         return False, "SMTP credentials missing"
 
-    target_email = (counseller_data.get("email") or "").strip()
+    target_email = (counseller_data.get("contact_email") or counseller_data.get("email") or "").strip()
+    login_username = (counseller_data.get("username") or counseller_data.get("email") or target_email).strip()
     if not target_email or "@" not in target_email:
         return False, "Invalid counseller email address"
 
@@ -827,8 +828,9 @@ def send_counseller_credentials_email(counseller_data):
         f"Your Wingroo Technologies Counseller account has been configured.\n\n"
         f"Assigned Branch: {branch}\n"
         f"Phone: {phone}\n"
+        f"Email: {target_email}\n"
         f"Portal URL: {portal_url}\n"
-        f"Username / Email: {target_email}\n"
+        f"Login Username: {login_username}\n"
         f"Password: {password}\n\n"
         f"You can view and manage candidates belonging to the {branch} branch.\n\n"
         f"Regards,\nWingroo Technologies Admin Team\n"
@@ -845,7 +847,8 @@ def send_counseller_credentials_email(counseller_data):
     <div style="background: #f1f5f9; border-left: 4px solid #4f46e5; border-radius: 6px; padding: 16px; margin-bottom: 20px; font-size: 14px; line-height: 1.7;">
       <div><strong>Assigned Branch:</strong> {branch}</div>
       <div><strong>Phone:</strong> {phone}</div>
-      <div><strong>Username / Email:</strong> {target_email}</div>
+      <div><strong>Email:</strong> {target_email}</div>
+      <div><strong>Login Username:</strong> {login_username}</div>
       <div><strong>Password:</strong> <span style="font-family: monospace; font-weight: 700;">{password}</span></div>
     </div>
     <a href="{portal_url}" target="_blank" style="display: inline-block; background: #4f46e5; color: #ffffff; padding: 10px 20px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px;">
