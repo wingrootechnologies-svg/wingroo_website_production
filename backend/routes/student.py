@@ -34,7 +34,10 @@ def profile():
 
         for field in ["candidate_type", "gender", "mobile_number", "college_name", "department", "course", "register_number", "branch", "reporting_time", "internship_mode"]:
             if field in data and data[field] is not None:
-                setattr(profile, field, str(data[field]).strip())
+                cleaned = str(data[field]).strip()
+                if field == "register_number" and not cleaned:
+                    continue
+                setattr(profile, field, cleaned)
 
         if "college_id_card" in data and data["college_id_card"]:
             if str(data["college_id_card"]).startswith("data:"):

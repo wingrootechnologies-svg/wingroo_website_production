@@ -551,11 +551,12 @@ export default function StudentFields({ values, onChange, account = false, isEdi
                 },
               }[name];
 
+              const isOptional = name === "register_number";
               return (
                 <div key={name} className="col-12 col-md-6">
                   <div className="d-flex flex-column h-100">
                     <label className="form-label" htmlFor={`field-${name}`}>
-                      {label} *
+                      {label} {isOptional ? <small className="text-secondary fw-normal">(Optional)</small> : "*"}
                     </label>
 
                     {comboConfig ? (
@@ -575,7 +576,7 @@ export default function StudentFields({ values, onChange, account = false, isEdi
                         name={name}
                         value={values[name] || ""}
                         onChange={onChange}
-                        required
+                        required={!isOptional}
                       >
                         <option value="">Select…</option>
                         {(name === "gender"
@@ -605,7 +606,7 @@ export default function StudentFields({ values, onChange, account = false, isEdi
                         placeholder={placeholder}
                         value={values[name] || ""}
                         onChange={onChange}
-                        required
+                        required={!isOptional}
                         maxLength={maxLength}
                         pattern={name === "mobile_number" ? "[+]?[0-9]{10,15}" : undefined}
                         min={name === "end_date" ? values.start_date : undefined}
