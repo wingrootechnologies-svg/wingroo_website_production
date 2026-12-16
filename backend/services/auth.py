@@ -178,15 +178,14 @@ def certificate_data(cert):
 
 def ensure_student_records(user):
     """
-    Ensure a STUDENT user has both a StudentProfile and an Internship record.
-    If missing, intelligently link details from internship_applications or event_registrations table.
+    Ensure an existing Certificate & Verification STUDENT user has both a StudentProfile
+    and an Internship record without pulling leads from main-website form tables.
     """
     if not user or user.role != "STUDENT":
         return
 
     import secrets
     from datetime import date
-    from database import get_db_connection
 
     profile = user.profile
     internship = user.internship
@@ -194,80 +193,31 @@ def ensure_student_records(user):
     if profile and internship:
         return
 
-    # Check if there's an application in internship_applications or event_registrations
-    app_data = {}
-    try:
-        conn, db_type = get_db_connection()
-        cursor = conn.cursor()
-        ph = "%s" if db_type == "mysql" else "?"
-        cursor.execute(
-            f"SELECT * FROM internship_applications WHERE LOWER(email) = {ph} ORDER BY id DESC LIMIT 1",
-            (user.email.lower(),)
-        )
-        row = cursor.fetchone()
-        if not row:
-            cursor.execute(
-                f"SELECT * FROM event_registrations WHERE LOWER(email) = {ph} ORDER BY id DESC LIMIT 1",
-                (user.email.lower(),)
-            )
-            row = cursor.fetchone()
-
-        if row:
-            app_data = dict(row)
-    except Exception as e:
-        print("[ensure_student_records] DB lookup error:", e)
-
     # 1. Ensure StudentProfile
     if not profile:
-        reg_no = (
-            app_data.get("application_no")
-            or app_data.get("registration_no")
-            or f"WIN-{secrets.token_hex(4).upper()}"
-        )
-        existing_reg = StudentProfile.query.filter(
-            db.func.upper(StudentProfile.register_number) == reg_no.upper()
-        ).first()
-        if existing_reg:
-            reg_no = f"WIN-{secrets.token_hex(4).upper()}"
-
+        reg_no = f"WIN-{secrets.token_hex(4).upper()}"
         profile = StudentProfile(
             user=user,
             candidate_type="COLLEGE_INTERN",
             gender="MALE",
-            mobile_number=app_data.get("phone") or "",
-            college_name=app_data.get("college") or "Registered Candidate",
-            department=app_data.get("course") or "Computer Science",
-            course=app_data.get("course") or "B.E / B.Tech",
+            mobile_number=getattr(user, "phone", None) or "",
+            college_name="Registered Candidate",
+            department="Computer Science",
+            course="B.E / B.Tech",
             register_number=reg_no,
-            branch=app_data.get("branch") or "100ft",
+            branch=getattr(user, "branch", None) or "100ft",
         )
         db.session.add(profile)
         user.profile = profile
 
     # 2. Ensure Internship
     if not internship:
-        proj = (
-            app_data.get("technology")
-            or app_data.get("internship_type")
-            or "Full Stack Web Development"
-        )
-        start_d = date.today()
-        if app_data.get("created_at"):
-            try:
-                created_val = app_data["created_at"]
-                if hasattr(created_val, "date"):
-                    start_d = created_val.date()
-                elif isinstance(created_val, str):
-                    start_d = date.fromisoformat(created_val.split(" ")[0].split("T")[0])
-            except Exception:
-                start_d = date.today()
-
         internship = Internship(
             student=user,
-            project_name=proj,
-            start_date=start_d,
+            project_name="Full Stack Web Development",
+            start_date=date.today(),
             status="REGISTERED",
-            branch=app_data.get("branch") or "100ft",
+            branch=getattr(user, "branch", None) or "100ft",
         )
         db.session.add(internship)
         user.internship = internship

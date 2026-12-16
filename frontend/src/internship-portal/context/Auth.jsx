@@ -22,6 +22,7 @@ const getStoredCandidate = () => {
       localStorage.getItem("wingroo_student_user");
     if (studentRaw) {
       const parsed = JSON.parse(studentRaw);
+      if ((parsed.role || "").toUpperCase() === "WEBSITE") return null;
       return { ...parsed, role: parsed.role || "STUDENT" };
     }
   } catch {}
@@ -61,6 +62,9 @@ export function AuthProvider({ children }) {
         .get("/auth/me/")
         .then((r) => {
           if (live && r.data) {
+            if ((r.data.role || "").toUpperCase() === "WEBSITE") {
+              return;
+            }
             setUser((prev) => ({ ...prev, ...r.data }));
             if (r.data.role === "STUDENT") {
               const updated = { ...(mainSiteCandidate || {}), ...r.data };
