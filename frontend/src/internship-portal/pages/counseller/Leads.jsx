@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useAuth } from "../../context/Auth";
 import { api, errorText } from "../../services/api";
 import { Loading, Notice } from "../../components/Common";
 
@@ -9,24 +10,46 @@ const STATUS_BADGE = {
   CONVERTED: { label: "Converted", cls: "bg-success-subtle text-success-emphasis border border-success-subtle" },
 };
 
+const BASE_SEGMENTS = [
+  { key: "JOB", label: "Job Application", icon: "briefcase-fill" },
+  { key: "INTERNSHIP", label: "Internship Leads", icon: "mortarboard-fill" },
+  { key: "CONTACT", label: "Contact Enquiry", icon: "chat-dots-fill" },
+  { key: "EVENT", label: "Event", icon: "calendar-event-fill" },
+];
+
+const ADMIN_EXTRA_SEGMENT = {
+  key: "CLIENT_ENQUIRY",
+  label: "Client Enquiry",
+  icon: "building-fill",
+};
+
 export default function CounsellerLeads() {
+  const { user } = useAuth();
+  const isAdmin = (user?.role || "").toUpperCase() === "ADMIN";
+  const segments = isAdmin ? [...BASE_SEGMENTS, ADMIN_EXTRA_SEGMENT] : BASE_SEGMENTS;
+
+  const [activeTab, setActiveTab] = useState("JOB");
   const [data, setData] = useState(null);
   const [drafts, setDrafts] = useState({});
   const [busyRows, setBusyRows] = useState({});
   const [search, setSearch] = useState("");
-  const [sourceType, setSourceType] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
 
+  const apiBase = isAdmin ? "/admin/leads" : "/counseller/leads";
+
   async function loadLeads(params = {}) {
+    const tabVal = params.tab ?? activeTab;
+    const searchVal = params.search ?? search;
+    const stVal = params.status ?? statusFilter;
     setError("");
     try {
-      const res = await api.get("/counseller/leads/", {
+      const res = await api.get(`${apiBase}/`, {
         params: {
-          search: params.search ?? search,
-          source_type: params.source_type ?? sourceType,
-          status: params.status ?? statusFilter,
+          tab: tabVal,
+          search: searchVal,
+          status: stVal,
         },
       });
       setData(res.data);
@@ -45,8 +68,8 @@ export default function CounsellerLeads() {
   }
 
   useEffect(() => {
-    loadLeads({});
-  }, []);
+    loadLeads({ tab: activeTab });
+  }, [activeTab, isAdmin]);
 
   function updateDraft(key, patch) {
     setDrafts((prev) => ({
@@ -55,24 +78,25 @@ export default function CounsellerLeads() {
     }));
   }
 
-  async function handleSaveLead(lead) {
-    const draft = drafts[lead.key] || {
+  async function submitLeadUpdate(lead, overrideStatus = null) {
+    const current = drafts[lead.key] || {
       status: lead.status || "NEW",
       followup_date: lead.followup_date || "",
       notes: lead.notes || "",
     };
+    const nextStatus = overrideStatus || current.status;
 
-    if (draft.status === "FOLLOW_UP") {
-      if (!draft.followup_date) {
+    if (nextStatus === "FOLLOW_UP") {
+      if (!current.followup_date) {
         setError(`Please choose a Follow-up Date for ${lead.name}.`);
         return;
       }
-      if (!String(draft.notes || "").trim()) {
+      if (!String(current.notes || "").trim()) {
         setError(`Please enter Suggestion Notes for ${lead.name} before saving Follow Up.`);
         return;
       }
-    } else if (draft.status === "NOT_INTERESTED") {
-      if (!String(draft.notes || "").trim()) {
+    } else if (nextStatus === "NOT_INTERESTED") {
+      if (!String(current.notes || "").trim()) {
         setError(`Please enter a Reason for ${lead.name} before saving Not Interested.`);
         return;
       }
@@ -82,13 +106,13 @@ export default function CounsellerLeads() {
     setSuccessMsg("");
     setBusyRows((b) => ({ ...b, [lead.key]: true }));
     try {
-      await api.put(`/counseller/leads/${lead.source_type}/${lead.source_id}/`, {
-        status: draft.status,
-        followup_date: draft.status === "FOLLOW_UP" ? draft.followup_date : "",
-        notes: draft.notes || "",
+      await api.put(`${apiBase}/${lead.source_type}/${lead.source_id}/`, {
+        status: nextStatus,
+        followup_date: nextStatus === "FOLLOW_UP" ? current.followup_date : "",
+        notes: nextStatus === "CONVERTED" ? (current.notes || "Converted") : (current.notes || ""),
       });
-      setSuccessMsg(`Lead "${lead.name}" updated to ${STATUS_BADGE[draft.status]?.label || draft.status}.`);
-      await loadLeads({ search, source_type: sourceType, status: statusFilter });
+      setSuccessMsg(`Lead "${lead.name}" updated to ${STATUS_BADGE[nextStatus]?.label || nextStatus}.`);
+      await loadLeads({ tab: activeTab, search, status: statusFilter });
     } catch (e) {
       setError(await errorText(e));
     } finally {
@@ -96,20 +120,24 @@ export default function CounsellerLeads() {
     }
   }
 
+  const tabCounts = data?.tab_counts || {};
+
   return (
     <>
       <div className="d-flex justify-content-between align-items-end flex-wrap gap-3 mb-3">
         <div>
-          <div className="eyebrow">MAIN WEBSITE LEADS</div>
+          <div className="eyebrow">{isAdmin ? "ADMIN LEADS OVERVIEW" : "MAIN WEBSITE LEADS"}</div>
           <h1 className="mt-2 mb-1">Website Leads</h1>
           <p className="text-secondary mb-0">
-            Track main website inquiries, internship applications, event registrations &amp; signups. Set Follow Up, Not Interested, or Converted.
+            {isAdmin
+              ? "View Counseller lead follow-ups across Job Applications, Internship Leads, Contact Enquiries, Events & Client Enquiries."
+              : "Manage main website leads by category. Updates sync automatically with Admin Panel."}
           </p>
         </div>
         {data?.counts && (
           <div className="d-flex flex-wrap gap-2">
             <span className="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-2">
-              Total: {data.counts.total}
+              Tab Total: {data.counts.total}
             </span>
             <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-3 py-2">
               Follow Up: {data.counts.follow_up}
@@ -124,44 +152,63 @@ export default function CounsellerLeads() {
         )}
       </div>
 
+      {/* Segmented Tabs Bar */}
+      <div
+        className="d-inline-flex flex-wrap gap-1 p-1 bg-light border rounded-3 mb-3 shadow-sm"
+        role="tablist"
+        aria-label="Website lead categories"
+      >
+        {segments.map((seg) => {
+          const isActive = activeTab === seg.key;
+          const cnt = tabCounts[seg.key] ?? 0;
+          return (
+            <button
+              key={seg.key}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              className={`btn btn-sm d-inline-flex align-items-center gap-2 px-3 py-2 rounded-2 ${
+                isActive ? "btn-primary fw-semibold shadow-sm" : "btn-light text-secondary border-0"
+              }`}
+              onClick={() => {
+                setActiveTab(seg.key);
+                setError("");
+                setSuccessMsg("");
+              }}
+            >
+              <i className={`bi bi-${seg.icon}`}></i>
+              <span>{seg.label}</span>
+              <span
+                className={`badge rounded-pill ${
+                  isActive ? "bg-white text-primary" : "bg-secondary-subtle text-dark"
+                }`}
+              >
+                {cnt}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       <section className="card p-4">
         <form
           className="row g-3 mb-4"
           onSubmit={(e) => {
             e.preventDefault();
-            loadLeads({ search, source_type: sourceType, status: statusFilter });
+            loadLeads({ tab: activeTab, search, status: statusFilter });
           }}
         >
-          <div className="col-md-4">
-            <label className="form-label" htmlFor="lead-search">Search Leads</label>
+          <div className="col-md-6">
+            <label className="form-label" htmlFor="lead-search">Search in {segments.find((s) => s.key === activeTab)?.label}</label>
             <input
               id="lead-search"
               className="form-control"
-              placeholder="Name, email, phone or reference"
+              placeholder="Name, email, phone, topic or reference"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          <div className="col-md-3">
-            <label className="form-label" htmlFor="lead-source">Website Form Source</label>
-            <select
-              id="lead-source"
-              className="form-select"
-              value={sourceType}
-              onChange={(e) => {
-                const v = e.target.value;
-                setSourceType(v);
-                loadLeads({ search, source_type: v, status: statusFilter });
-              }}
-            >
-              <option value="">All Website Forms</option>
-              <option value="INTERNSHIP">Internship Application</option>
-              <option value="CONTACT">Contact / Project Enquiry</option>
-              <option value="EVENT">Event Registration</option>
-              <option value="WEBSITE_SIGNUP">Website Portal Signup</option>
-            </select>
-          </div>
-          <div className="col-md-3">
+          <div className="col-md-4">
             <label className="form-label" htmlFor="lead-status">Lead Status</label>
             <select
               id="lead-status"
@@ -170,7 +217,7 @@ export default function CounsellerLeads() {
               onChange={(e) => {
                 const v = e.target.value;
                 setStatusFilter(v);
-                loadLeads({ search, source_type: sourceType, status: v });
+                loadLeads({ tab: activeTab, search, status: v });
               }}
             >
               <option value="">All Statuses</option>
@@ -180,7 +227,7 @@ export default function CounsellerLeads() {
               <option value="CONVERTED">Converted</option>
             </select>
           </div>
-          <div className="col-md-2 d-flex align-items-end gap-2">
+          <div className="col-md-2 d-flex align-items-end">
             <button className="btn btn-primary w-100">Filter</button>
           </div>
         </form>
@@ -198,9 +245,9 @@ export default function CounsellerLeads() {
                   <tr>
                     <th>Lead Details</th>
                     <th>Contact</th>
-                    <th>Form Source &amp; Topic</th>
-                    <th>Lead Status &amp; Follow-up / Reason</th>
-                    <th>Action</th>
+                    <th>Topic / Info</th>
+                    <th>Follow Up / Reason / Status</th>
+                    <th>Save / Mark</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -227,7 +274,7 @@ export default function CounsellerLeads() {
                           <div className="small">{lead.email || "—"}</div>
                           <small className="text-secondary d-block">{lead.phone || "—"}</small>
                         </td>
-                        <td>
+                        <td style={{ maxWidth: "240px" }}>
                           <span className="badge bg-info-subtle text-info-emphasis border border-info-subtle mb-1">
                             {lead.source_label}
                           </span>
@@ -235,33 +282,55 @@ export default function CounsellerLeads() {
                           {lead.college && (
                             <small className="text-secondary d-block">{lead.college}</small>
                           )}
+                          {lead.message && (
+                            <small className="text-muted d-block text-truncate" title={lead.message}>
+                              {lead.message}
+                            </small>
+                          )}
                         </td>
-                        <td style={{ minWidth: "280px" }}>
-                          <div className="d-flex align-items-center gap-2 mb-2">
+                        <td style={{ minWidth: "300px" }}>
+                          <div className="d-flex align-items-center gap-2 mb-2 flex-wrap">
                             <span className={`badge ${badge.cls}`}>{badge.label}</span>
+                            {lead.status === "FOLLOW_UP" && lead.followup_date && (
+                              <small className="text-warning-emphasis fw-semibold">
+                                <i className="bi bi-calendar-event me-1"></i>
+                                {lead.followup_date}
+                              </small>
+                            )}
                             {lead.updated_by && (
                               <small className="text-muted" style={{ fontSize: "0.7rem" }}>
-                                by {lead.updated_by}
+                                Updated by {lead.updated_by}
                               </small>
                             )}
                           </div>
-                          <select
-                            className="form-select form-select-sm mb-2"
-                            aria-label={`Status for ${lead.name}`}
-                            value={draft.status}
-                            disabled={busy}
-                            onChange={(e) =>
-                              updateDraft(lead.key, {
-                                status: e.target.value,
-                                followup_date: e.target.value === "FOLLOW_UP" ? draft.followup_date : "",
-                              })
-                            }
-                          >
-                            <option value="NEW">New</option>
-                            <option value="FOLLOW_UP">Follow Up</option>
-                            <option value="NOT_INTERESTED">Not Interested</option>
-                            <option value="CONVERTED">Converted</option>
-                          </select>
+
+                          {/* Status Selector Pills */}
+                          <div className="btn-group btn-group-sm mb-2 w-100" role="group" aria-label={`Status options for ${lead.name}`}>
+                            {[
+                              ["FOLLOW_UP", "Follow Up", "outline-warning"],
+                              ["NOT_INTERESTED", "Not Interested", "outline-danger"],
+                              ["CONVERTED", "Converted", "outline-success"],
+                            ].map(([stKey, stLbl, outlineCls]) => (
+                              <button
+                                key={stKey}
+                                type="button"
+                                disabled={busy}
+                                className={`btn ${
+                                  draft.status === stKey
+                                    ? outlineCls.replace("outline-", "")
+                                    : outlineCls
+                                }`}
+                                onClick={() =>
+                                  updateDraft(lead.key, {
+                                    status: stKey,
+                                    followup_date: stKey === "FOLLOW_UP" ? draft.followup_date : "",
+                                  })
+                                }
+                              >
+                                {stLbl}
+                              </button>
+                            ))}
+                          </div>
 
                           {draft.status === "FOLLOW_UP" && (
                             <div className="d-flex flex-column gap-2 p-2 rounded bg-warning-subtle border border-warning-subtle">
@@ -309,25 +378,40 @@ export default function CounsellerLeads() {
                           {draft.status === "CONVERTED" && (
                             <div className="p-2 rounded bg-success-subtle border border-success-subtle small text-success-emphasis">
                               <i className="bi bi-check-circle-fill me-1"></i>
-                              Marked as Converted. Click Save Changes to store.
+                              Marked as Converted. Click Converted / Save Changes to confirm.
                             </div>
                           )}
                         </td>
                         <td>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-primary text-nowrap"
-                            disabled={busy}
-                            onClick={() => handleSaveLead(lead)}
-                          >
-                            {busy ? (
-                              <span className="spinner-border spinner-border-sm" />
-                            ) : (
-                              <>
-                                <i className="bi bi-save me-1"></i> Save Changes
-                              </>
+                          <div className="d-flex flex-column gap-2">
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary text-nowrap"
+                              disabled={busy}
+                              onClick={() => submitLeadUpdate(lead)}
+                            >
+                              {busy ? (
+                                <span className="spinner-border spinner-border-sm" />
+                              ) : (
+                                <>
+                                  <i className="bi bi-save me-1"></i> Save Changes
+                                </>
+                              )}
+                            </button>
+                            {lead.status !== "CONVERTED" && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-success text-nowrap"
+                                disabled={busy}
+                                onClick={() => {
+                                  updateDraft(lead.key, { status: "CONVERTED", followup_date: "" });
+                                  submitLeadUpdate(lead, "CONVERTED");
+                                }}
+                              >
+                                <i className="bi bi-check2-circle me-1"></i> Converted
+                              </button>
                             )}
-                          </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -336,7 +420,7 @@ export default function CounsellerLeads() {
               </table>
               {!data.results.length && (
                 <p className="text-center py-4 text-secondary">
-                  No main website leads found matching these filters.
+                  No leads found in {segments.find((s) => s.key === activeTab)?.label || "this category"}.
                 </p>
               )}
             </div>

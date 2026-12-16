@@ -136,6 +136,7 @@ export default function InternshipApp() {
             <Route path="admin/students" element={<Students />} />
             <Route path="admin/internships" element={<Students />} />
             <Route path="admin/students/:id" element={<StudentDetail />} />
+            <Route path="admin/leads" element={<CounsellerLeads />} />
             <Route path="admin/counsellors" element={<Counsellors />} />
             <Route path="admin/certificates" element={<Certificates />} />
             <Route path="admin/reports" element={<Reports />} />

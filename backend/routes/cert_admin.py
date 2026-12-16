@@ -1310,10 +1310,20 @@ _LEAD_STATUS_MAP = {
 }
 
 _SOURCE_LABELS = {
+    "JOB": "Job Application",
     "INTERNSHIP": "Internship Application",
-    "CONTACT": "Contact / Project Enquiry",
+    "CONTACT": "Contact Enquiry (Internship)",
+    "CLIENT_ENQUIRY": "Project / Client Enquiry",
     "EVENT": "Event Registration",
     "WEBSITE_SIGNUP": "Website Portal Signup",
+}
+
+_TAB_SOURCES = {
+    "JOB": {"JOB"},
+    "INTERNSHIP": {"INTERNSHIP", "WEBSITE_SIGNUP"},
+    "CONTACT": {"CONTACT"},
+    "EVENT": {"EVENT"},
+    "CLIENT_ENQUIRY": {"CLIENT_ENQUIRY"},
 }
 
 
@@ -1324,9 +1334,13 @@ def _norm_lead_status(raw):
 
 @cert_admin_bp.route("/api/counseller/leads/", methods=["GET"])
 @cert_admin_bp.route("/api/counseller/leads", methods=["GET"])
+@cert_admin_bp.route("/api/admin/leads/", methods=["GET"])
+@cert_admin_bp.route("/api/admin/leads", methods=["GET"])
 @counseller_required
 def counseller_website_leads():
     from database import get_db_connection
+
+    is_admin = getattr(getattr(g, "current_user", None), "role", "") == "ADMIN"
 
     track_map = {
         (t.source_type, int(t.source_id)): t
@@ -1337,7 +1351,39 @@ def counseller_website_leads():
     conn, _ = get_db_connection()
     try:
         cur = conn.cursor()
-        # 1. Internship applications from main website
+
+        # 1. Job Applications (Careers / Join Our Team) -> JOB tab
+        try:
+            cur.execute("SELECT * FROM job_applications ORDER BY id DESC")
+            for row in cur.fetchall():
+                r = dict(row)
+                sid = int(r["id"])
+                tr = track_map.get(("JOB", sid))
+                raw_st = tr.status if tr else _norm_lead_status(r.get("status"))
+                leads.append({
+                    "key": f"JOB:{sid}",
+                    "tab": "JOB",
+                    "source_type": "JOB",
+                    "source_label": _SOURCE_LABELS["JOB"],
+                    "source_id": sid,
+                    "reference_no": r.get("application_no") or f"JOB-{sid}",
+                    "name": r.get("name") or "",
+                    "email": r.get("email") or "",
+                    "phone": r.get("phone") or "",
+                    "college": r.get("experience_level") or "",
+                    "topic": r.get("technologies") or "Job Application",
+                    "message": r.get("message") or "",
+                    "status": raw_st,
+                    "followup_date": tr.followup_date if tr else "",
+                    "notes": tr.notes if tr else (r.get("notes") or ""),
+                    "updated_by": tr.updated_by if tr else "",
+                    "updated_at": tr.updated_at.isoformat() if (tr and tr.updated_at) else None,
+                    "created_at": str(r.get("created_at") or ""),
+                })
+        except Exception:
+            pass
+
+        # 2. Internship applications from main website -> INTERNSHIP tab
         try:
             cur.execute("SELECT * FROM internship_applications ORDER BY id DESC")
             for row in cur.fetchall():
@@ -1347,6 +1393,7 @@ def counseller_website_leads():
                 raw_st = tr.status if tr else _norm_lead_status(r.get("status"))
                 leads.append({
                     "key": f"INTERNSHIP:{sid}",
+                    "tab": "INTERNSHIP",
                     "source_type": "INTERNSHIP",
                     "source_label": _SOURCE_LABELS["INTERNSHIP"],
                     "source_id": sid,
@@ -1367,25 +1414,33 @@ def counseller_website_leads():
         except Exception:
             pass
 
-        # 2. Contact / Project inquiries
+        # 3. Contacts table split cleanly:
+        #    - Subject containing 'internship' -> CONTACT (Counseller + Admin Contact Enquiry tab)
+        #    - Project / Client / other enquiries -> CLIENT_ENQUIRY (Admin Client Enquiry tab only)
         try:
             cur.execute("SELECT * FROM contacts ORDER BY id DESC")
             for row in cur.fetchall():
                 r = dict(row)
                 sid = int(r["id"])
-                tr = track_map.get(("CONTACT", sid))
+                subj = (r.get("subject") or "").strip()
+                is_internship_enquiry = "internship" in subj.lower()
+                if not is_internship_enquiry and not is_admin:
+                    continue
+                src_type = "CONTACT" if is_internship_enquiry else "CLIENT_ENQUIRY"
+                tr = track_map.get((src_type, sid)) or track_map.get(("CONTACT", sid))
                 raw_st = tr.status if tr else _norm_lead_status(r.get("status"))
                 leads.append({
-                    "key": f"CONTACT:{sid}",
-                    "source_type": "CONTACT",
-                    "source_label": _SOURCE_LABELS["CONTACT"],
+                    "key": f"{src_type}:{sid}",
+                    "tab": src_type,
+                    "source_type": src_type,
+                    "source_label": _SOURCE_LABELS[src_type],
                     "source_id": sid,
                     "reference_no": f"PRJ-{sid}",
                     "name": r.get("name") or "",
                     "email": r.get("email") or "",
                     "phone": r.get("phone") or "",
                     "college": "",
-                    "topic": r.get("subject") or "Contact Enquiry",
+                    "topic": subj or ("Internship Inquiry" if is_internship_enquiry else "Project Inquiry"),
                     "message": r.get("message") or "",
                     "status": raw_st,
                     "followup_date": tr.followup_date if tr else "",
@@ -1397,7 +1452,7 @@ def counseller_website_leads():
         except Exception:
             pass
 
-        # 3. Event registrations
+        # 4. Event registrations -> EVENT tab
         try:
             cur.execute("SELECT * FROM event_registrations ORDER BY id DESC")
             for row in cur.fetchall():
@@ -1407,6 +1462,7 @@ def counseller_website_leads():
                 raw_st = tr.status if tr else _norm_lead_status(r.get("status"))
                 leads.append({
                     "key": f"EVENT:{sid}",
+                    "tab": "EVENT",
                     "source_type": "EVENT",
                     "source_label": _SOURCE_LABELS["EVENT"],
                     "source_id": sid,
@@ -1429,13 +1485,14 @@ def counseller_website_leads():
     finally:
         conn.close()
 
-    # 4. Main website portal signups (role == 'WEBSITE')
+    # 5. Main website portal signups (role == 'WEBSITE') -> INTERNSHIP tab
     web_users = User.query.filter_by(role="WEBSITE").order_by(User.created_at.desc()).all()
     for wu in web_users:
         tr = track_map.get(("WEBSITE_SIGNUP", wu.id))
         raw_st = tr.status if tr else "NEW"
         leads.append({
             "key": f"WEBSITE_SIGNUP:{wu.id}",
+            "tab": "INTERNSHIP",
             "source_type": "WEBSITE_SIGNUP",
             "source_label": _SOURCE_LABELS["WEBSITE_SIGNUP"],
             "source_id": wu.id,
@@ -1454,22 +1511,38 @@ def counseller_website_leads():
             "created_at": wu.created_at.isoformat() if wu.created_at else "",
         })
 
-    # Compute summary counts before filters
-    counts = {
-        "total": len(leads),
-        "new": sum(1 for l in leads if l["status"] == "NEW"),
-        "follow_up": sum(1 for l in leads if l["status"] == "FOLLOW_UP"),
-        "not_interested": sum(1 for l in leads if l["status"] == "NOT_INTERESTED"),
-        "converted": sum(1 for l in leads if l["status"] == "CONVERTED"),
+    # Per-tab counts and overall counts before filters
+    tab_counts = {
+        "ALL": len(leads),
+        "JOB": sum(1 for l in leads if l["tab"] == "JOB"),
+        "INTERNSHIP": sum(1 for l in leads if l["tab"] == "INTERNSHIP"),
+        "CONTACT": sum(1 for l in leads if l["tab"] == "CONTACT"),
+        "EVENT": sum(1 for l in leads if l["tab"] == "EVENT"),
     }
+    if is_admin:
+        tab_counts["CLIENT_ENQUIRY"] = sum(1 for l in leads if l["tab"] == "CLIENT_ENQUIRY")
 
-    search_q = (request.args.get("search") or "").strip().lower()
+    tab_filter = (request.args.get("tab") or "").strip().upper()
     src_filter = (request.args.get("source_type") or "").strip().upper()
     st_filter = (request.args.get("status") or "").strip().upper()
+    search_q = (request.args.get("search") or "").strip().lower()
 
-    filtered = leads
-    if src_filter:
-        filtered = [l for l in filtered if l["source_type"] == src_filter]
+    scoped = leads
+    if tab_filter and tab_filter != "ALL":
+        scoped = [l for l in scoped if l["tab"] == tab_filter]
+    elif src_filter:
+        allowed_src = _TAB_SOURCES.get(src_filter, {src_filter})
+        scoped = [l for l in scoped if l["source_type"] in allowed_src]
+
+    counts = {
+        "total": len(scoped),
+        "new": sum(1 for l in scoped if l["status"] == "NEW"),
+        "follow_up": sum(1 for l in scoped if l["status"] == "FOLLOW_UP"),
+        "not_interested": sum(1 for l in scoped if l["status"] == "NOT_INTERESTED"),
+        "converted": sum(1 for l in scoped if l["status"] == "CONVERTED"),
+    }
+
+    filtered = scoped
     if st_filter:
         filtered = [l for l in filtered if l["status"] == st_filter]
     if search_q:
@@ -1485,6 +1558,8 @@ def counseller_website_leads():
     filtered.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
 
     return jsonify({
+        "is_admin": is_admin,
+        "tab_counts": tab_counts,
         "counts": counts,
         "count": len(filtered),
         "results": filtered,
@@ -1493,11 +1568,16 @@ def counseller_website_leads():
 
 @cert_admin_bp.route("/api/counseller/leads/<source_type>/<int:source_id>/", methods=["PUT", "PATCH"])
 @cert_admin_bp.route("/api/counseller/leads/<source_type>/<int:source_id>", methods=["PUT", "PATCH"])
+@cert_admin_bp.route("/api/admin/leads/<source_type>/<int:source_id>/", methods=["PUT", "PATCH"])
+@cert_admin_bp.route("/api/admin/leads/<source_type>/<int:source_id>", methods=["PUT", "PATCH"])
 @counseller_required
 def counseller_update_website_lead(source_type, source_id):
     src = (source_type or "").strip().upper()
     if src not in _SOURCE_LABELS:
         return jsonify({"detail": "Invalid lead source type."}), 400
+    is_admin = getattr(getattr(g, "current_user", None), "role", "") == "ADMIN"
+    if src == "CLIENT_ENQUIRY" and not is_admin:
+        return jsonify({"detail": "Client Enquiry leads can only be updated from Admin panel."}), 403
 
     data = request.get_json() or {}
     raw_status = (data.get("status") or "").strip()
@@ -1534,13 +1614,15 @@ def counseller_update_website_lead(source_type, source_id):
     tr.status = norm_status
     tr.followup_date = followup_date
     tr.notes = notes
-    tr.updated_by = getattr(g.current_user, "full_name", None) or getattr(g.current_user, "email", "Counseller")
+    tr.updated_by = getattr(g.current_user, "full_name", None) or getattr(g.current_user, "email", "Staff")
     db.session.commit()
 
     # Sync back to legacy main website lead tables where applicable
     table_map = {
+        "JOB": "job_applications",
         "INTERNSHIP": "internship_applications",
         "CONTACT": "contacts",
+        "CLIENT_ENQUIRY": "contacts",
         "EVENT": "event_registrations",
     }
     if src in table_map:
