@@ -42,6 +42,8 @@ def register():
                 "password": ["An account with this email already exists on Wingroo. Please enter your correct Wingroo account password to link your certificate registration."]
             }), 400
         user = existing_user
+        if user.role not in ("ADMIN", "COUNSELLER"):
+            user.role = "STUDENT"
         if full_name and not user.full_name:
             user.full_name = full_name
     else:
@@ -232,18 +234,18 @@ def candidate_register():
         return jsonify({"detail": "An account with this email already exists. Please sign in with your password."}), 400
 
     try:
+        branch = data.get("branch", "100ft")
         user = User(
             email=email,
             full_name=full_name,
-            role="STUDENT",
+            phone=phone or None,
+            branch=branch,
+            role="WEBSITE",
             is_active=True,
         )
         user.set_password(password)
         db.session.add(user)
-        db.session.flush()
-
-        import secrets
-        auto_reg_no = f"WIN-{secrets.token_hex(4).upper()}"
+        db.session.commit()
 
         cand_type_raw = (data.get("candidate_type") or "").strip().upper()
         if cand_type_raw == "PROJECT_CLIENT":
@@ -259,43 +261,16 @@ def candidate_register():
             default_course = "Internship Program"
             cand_display = "Internship & Event Candidate"
 
-        branch = data.get("branch", "100ft")
         reporting_time = data.get("reporting_time", "11:00 AM")
         internship_mode = data.get("internship_mode", "Offline")
         duration = data.get("duration", "15 Days Internship Program")
         project_name = data.get("technology") or data.get("project_name") or ("Client Project Deliverables" if candidate_type == "PROJECT_CLIENT" else "Artificial Intelligence and Machine Learning")
+        resolved_college = college or default_college
+        resolved_dept = data.get("department") or default_dept
+        resolved_course = data.get("course") or default_course
 
-        profile = StudentProfile(
-            user=user,
-            candidate_type=candidate_type,
-            gender="MALE",
-            mobile_number=phone or "N/A",
-            college_name=college or default_college,
-            department=data.get("department") or default_dept,
-            course=data.get("course") or default_course,
-            register_number=auto_reg_no,
-            branch=branch,
-            reporting_time=reporting_time,
-            internship_mode=internship_mode,
-            duration=duration,
-            initial_password=password,
-        )
-        db.session.add(profile)
-
-        internship = Internship(
-            student=user,
-            project_name=project_name,
-            start_date=date.today(),
-            status="REGISTERED",
-            branch=branch,
-            reporting_time=reporting_time,
-            internship_mode=internship_mode,
-            duration=duration,
-        )
-        db.session.add(internship)
-        db.session.commit()
-
-        # Asynchronously sync main website candidate registration to 'Internship lead' tab
+        # Asynchronously sync main website registration to 'Internship lead' tab only
+        # (Main website registrations must NOT appear in Certificate & Verification Candidates)
         try:
             from services.google_sheets import sync_to_google_sheet
             sync_to_google_sheet('Website Candidate Registration', {
@@ -304,13 +279,15 @@ def candidate_register():
                 'email': user.email,
                 'phone': phone,
                 'candidate_type': candidate_type,
-                'college_name': profile.college_name,
-                'department': profile.department,
-                'course': profile.course,
-                'register_number': profile.register_number,
-                'project_name': internship.project_name if internship else '',
+                'college_name': resolved_college,
+                'department': resolved_dept,
+                'course': resolved_course,
+                'project_name': project_name,
+                'duration': duration,
+                'internship_mode': internship_mode,
+                'reporting_time': reporting_time,
                 'branch': branch,
-                'status': 'REGISTERED'
+                'status': 'Website Registered'
             }, sheet_name='Internship lead')
         except Exception as sheet_err:
             print(f"[Google Sheet Hook Notice] {sheet_err}")
@@ -318,7 +295,7 @@ def candidate_register():
         access_token, refresh_token = generate_tokens(user)
         return jsonify({
             "success": True,
-            "message": "Registration submitted successfully! Your application is pending administrator approval. You will receive your official Appointment Letter and login credentials via email once approved.",
+            "message": "Website account created successfully!",
             "access": access_token,
             "refresh": refresh_token,
             "user": {
@@ -327,7 +304,7 @@ def candidate_register():
                 "email": user.email,
                 "role": user.role,
                 "phone": phone,
-                "college": profile.college_name,
+                "college": resolved_college,
                 "candidate_type": candidate_type,
                 "candidate_type_display": cand_display,
             }
@@ -346,8 +323,10 @@ def login():
     if not email or not password:
         return jsonify({"detail": "Must provide both email and password."}), 400
 
-    # Look up by email or register number
+    # Look up by email, contact_email (counsellers), or register number
     user = User.query.filter(db.func.lower(User.email) == email).first()
+    if not user:
+        user = User.query.filter(db.func.lower(User.contact_email) == email).first()
     if not user:
         profile = StudentProfile.query.filter(
             db.func.upper(StudentProfile.register_number) == email.upper()
@@ -600,7 +579,7 @@ def forgot_password():
                     new_user = User(
                         email=cand_email,
                         full_name=cand_name,
-                        role="STUDENT",
+                        role="WEBSITE",
                         is_active=True
                     )
                     new_user.set_password("TempPassword123!")

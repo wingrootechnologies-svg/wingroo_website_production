@@ -89,10 +89,16 @@ def init_mysql_tables_if_needed():
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
             """)
-            try:
-                cursor.execute("ALTER TABLE internship_applications ADD COLUMN resume_url VARCHAR(255) DEFAULT NULL")
-            except Exception:
-                pass
+            for col_sql in [
+                "ALTER TABLE internship_applications ADD COLUMN resume_url VARCHAR(255) DEFAULT NULL",
+                "ALTER TABLE internship_applications ADD COLUMN status VARCHAR(50) DEFAULT 'Under Review'",
+                "ALTER TABLE internship_applications ADD COLUMN application_no VARCHAR(50) DEFAULT NULL",
+                "ALTER TABLE internship_applications ADD COLUMN notes TEXT DEFAULT NULL",
+            ]:
+                try:
+                    cursor.execute(col_sql)
+                except Exception:
+                    pass
             
             # 3. Projects Table
             cursor.execute("""
@@ -273,13 +279,22 @@ def init_sqlite_tables(conn):
         technology TEXT NOT NULL,
         message TEXT,
         resume_url TEXT DEFAULT NULL,
+        status TEXT DEFAULT 'Under Review',
+        application_no TEXT DEFAULT NULL,
+        notes TEXT DEFAULT NULL,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
     """)
-    try:
-        cursor.execute("ALTER TABLE internship_applications ADD COLUMN resume_url TEXT DEFAULT NULL")
-    except Exception:
-        pass
+    for col_sql in [
+        "ALTER TABLE internship_applications ADD COLUMN resume_url TEXT DEFAULT NULL",
+        "ALTER TABLE internship_applications ADD COLUMN status TEXT DEFAULT 'Under Review'",
+        "ALTER TABLE internship_applications ADD COLUMN application_no TEXT DEFAULT NULL",
+        "ALTER TABLE internship_applications ADD COLUMN notes TEXT DEFAULT NULL",
+    ]:
+        try:
+            cursor.execute(col_sql)
+        except Exception:
+            pass
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS projects (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

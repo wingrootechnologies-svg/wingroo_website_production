@@ -189,14 +189,14 @@ export default function StudentDetail() {
           <div className="row align-items-center g-3">
             <div className="col-lg-7">
               <h2 className="h6 mb-1 text-primary fw-bold">
-                <i className="bi bi-calendar-check me-2"></i>Fix Internship End Date (Admin Control)
+                <i className="bi bi-calendar-check me-2"></i>Internship Schedule &amp; End Date (Counseller Controlled)
               </h2>
               <p className="text-secondary small mb-0">
                 Candidate registered with Start date: <strong>{data.start_date || "Not set"}</strong>.
                 {data.end_date ? (
-                  <> Fixed End date: <strong className="text-success">{data.end_date}</strong> ({data.duration_days} days)</>
+                  <> End date set by Counseller: <strong className="text-success">{data.end_date}</strong> ({data.duration_days} days) — Ready to generate certificate.</>
                 ) : (
-                  <span className="text-danger fw-semibold"> End date is not yet fixed! Admin must set End date before generating certificate.</span>
+                  <span className="text-warning-emphasis fw-semibold"> End date not yet sent by Counseller. Counseller must enter End Date and click Send to Admin to enable Generate Certificate.</span>
                 )}
               </p>
             </div>
@@ -359,7 +359,8 @@ export default function StudentDetail() {
               </button>
               <button
                 className="btn btn-success"
-                disabled={busy}
+                disabled={busy || !data.end_date || !data.sent_to_admin || (data.status !== "IN_PROGRESS" && data.status !== "APPROVED")}
+                title={!data.end_date ? "Counseller must enter End Date and click Send to Admin first" : "Generate final certificate"}
                 onClick={handleStartGenerate}
               >
                 <i className="bi bi-patch-check me-1"></i> Generate certificate

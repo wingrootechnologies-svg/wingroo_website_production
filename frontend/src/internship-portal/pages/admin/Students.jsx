@@ -152,6 +152,33 @@ export default function Students() {
     }
   }
 
+  async function handleGenerateCertificate(student) {
+    if (!student?.internship_id) return;
+    setActionBusy((prev) => ({ ...prev, [student.id]: true }));
+    setError("");
+    setSuccessMsg("");
+    try {
+      const res = await api.post(`/admin/certificates/generate/${student.internship_id}/`);
+      const certData = res.data;
+      setSuccessMsg(`Certificate ${certData?.certificate_id || ""} generated for ${student.full_name}!`);
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          results: prev.results.map((cand) =>
+            cand.id === student.id
+              ? { ...cand, status: "CERTIFICATE_ISSUED", certificate: certData }
+              : cand
+          ),
+        };
+      });
+    } catch (e) {
+      setError(await errorText(e));
+    } finally {
+      setActionBusy((prev) => ({ ...prev, [student.id]: false }));
+    }
+  }
+
   async function handleDeleteCandidate(student) {
     if (!student?.id) return;
     setError("");
@@ -313,11 +340,14 @@ export default function Students() {
             >
               <option value="">All statuses</option>
               {[
-                "REGISTERED",
-                "IN_PROGRESS",
-                "CERTIFICATE_ISSUED",
-              ].map((s) => (
-                <option key={s}>{s}</option>
+                ["REGISTERED", "REGISTERED"],
+                ["APPOINTMENT_ISSUED", "Appointment Issued"],
+                ["IN_PROGRESS", "IN_PROGRESS"],
+                ["CERTIFICATE_ISSUED", "CERTIFICATE_ISSUED"],
+              ].map(([val, lbl]) => (
+                <option key={val} value={val}>
+                  {lbl}
+                </option>
               ))}
             </select>
           </div>
@@ -570,7 +600,39 @@ export default function Students() {
                           )}
                         </td>
                         <td>
-                          <Status value={s.certificate?.status} />
+                          {s.certificate ? (
+                            <Status value={s.certificate.status} />
+                          ) : (s.status === "IN_PROGRESS" || s.status === "APPROVED") && s.sent_to_admin && s.end_date ? (
+                            <div className="d-flex flex-column gap-1">
+                              <small className="text-success fw-semibold" style={{ fontSize: "0.72rem" }}>
+                                <i className="bi bi-calendar-check me-1"></i>End Date Ready
+                              </small>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary text-nowrap d-inline-flex align-items-center gap-1 shadow-sm"
+                                style={{ fontSize: "0.75rem", width: "fit-content" }}
+                                disabled={Boolean(actionBusy[s.id])}
+                                onClick={() => handleGenerateCertificate(s)}
+                              >
+                                {actionBusy[s.id] ? (
+                                  <span className="spinner-border spinner-border-sm" />
+                                ) : (
+                                  <>
+                                    <i className="bi bi-patch-check-fill"></i> Generate Certificate
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          ) : (s.status === "IN_PROGRESS" || s.status === "APPROVED") ? (
+                            <div className="d-flex flex-column gap-1">
+                              <Status value={s.certificate?.status} />
+                              <small className="text-secondary" style={{ fontSize: "0.7rem" }}>
+                                Awaiting Counseller End Date
+                              </small>
+                            </div>
+                          ) : (
+                            <Status value={s.certificate?.status} />
+                          )}
                         </td>
                         <td>
                           {s.sent_to_admin && s.receipt_number ? (
