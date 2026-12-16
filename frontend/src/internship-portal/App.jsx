@@ -19,19 +19,24 @@ import CounsellerDashboard from "./pages/counseller/Dashboard";
 import CounsellerCandidates from "./pages/counseller/Candidates";
 
 function getEffectiveUser(contextUser) {
-  if (contextUser) return contextUser;
-  try {
-    const raw =
-      sessionStorage.getItem("wingroo_counseller_user") ||
-      localStorage.getItem("wingroo_counseller_user") ||
-      sessionStorage.getItem("wingroo_student_user") ||
-      localStorage.getItem("wingroo_student_user") ||
-      sessionStorage.getItem("wingroo_admin_user") ||
-      localStorage.getItem("wingroo_admin_user");
-    return raw ? JSON.parse(raw) : null;
-  } catch {
+  const candidate = contextUser || (() => {
+    try {
+      const raw =
+        sessionStorage.getItem("wingroo_counseller_user") ||
+        localStorage.getItem("wingroo_counseller_user") ||
+        sessionStorage.getItem("wingroo_student_user") ||
+        localStorage.getItem("wingroo_student_user") ||
+        sessionStorage.getItem("wingroo_admin_user") ||
+        localStorage.getItem("wingroo_admin_user");
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  })();
+  if (candidate && (candidate.role || "").toUpperCase() === "WEBSITE") {
     return null;
   }
+  return candidate;
 }
 
 function Protected({ role }) {

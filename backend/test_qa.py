@@ -1343,6 +1343,141 @@ class BackendQATestCase(unittest.TestCase):
                 db.session.delete(u)
             db.session.commit()
 
+    def test_29_website_forms_isolated_from_cert_candidates(self):
+        """
+        Main website forms (/api/auth/candidate-register/, /api/internship, /api/events/register,
+        forgot-password lookup) must ONLY sync to Google Sheets and lead tables — NEVER enter
+        Certificate & Verification Candidates. Only /api/auth/register/ adds Candidates.
+        """
+        import uuid
+        from unittest.mock import patch
+
+        suffix = uuid.uuid4().hex[:6]
+        site_email = f"web_only_{suffix}@wingroo-test.local"
+        lead_email = f"web_intern_{suffix}@wingroo-test.local"
+        evt_email = f"web_evt_{suffix}@wingroo-test.local"
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+
+        sheet_calls = []
+
+        class SyncThread:
+            def __init__(self, target=None, args=(), **kwargs):
+                self._target = target
+                self._args = args
+            def start(self):
+                if self._target:
+                    self._target(*self._args)
+
+        def fake_post(payload):
+            sheet_calls.append(payload)
+            return True, "mocked"
+
+        with patch("services.google_sheets.post_to_google_sheet", side_effect=fake_post), \
+             patch("services.google_sheets.threading.Thread", SyncThread), \
+             patch("services.email_service.async_send_lead_notification"):
+
+            # 1) Main website StudentPortal signup -> role=WEBSITE, NO StudentProfile/Internship, sheet updated
+            reg_site = self.client.post("/api/auth/candidate-register/", json={
+                "full_name": "Website Only User",
+                "email": site_email,
+                "password": "WebUser123!",
+                "confirm_password": "WebUser123!",
+                "phone": "9876540001",
+                "college": "Website College",
+            })
+            self.assertEqual(reg_site.status_code, 201)
+            self.assertEqual(reg_site.get_json()["user"]["role"], "WEBSITE")
+
+            # 2) Main website Internship Application & Event Registration -> sheet updated, NOT in Candidates
+            app_res = self.client.post("/api/internship/", json={
+                "name": "Main Site Intern Lead",
+                "email": lead_email,
+                "phone": "9876540002",
+                "college": "Lead College",
+                "course": "CSE",
+                "technology": "Data Science",
+            })
+            self.assertEqual(app_res.status_code, 201)
+
+            evt_res = self.client.post("/api/events/register", json={
+                "name": "Main Site Event Lead",
+                "email": evt_email,
+                "phone": "9876540003",
+                "college": "Event College",
+                "event_title": "AI Summit",
+            })
+            self.assertEqual(evt_res.status_code, 201)
+
+        # Spreadsheet received all 3 main-website submissions in 'Internship lead'
+        self.assertEqual(len(sheet_calls), 3)
+        for payload in sheet_calls:
+            self.assertEqual(payload["sheet_name"], "Internship lead")
+
+        # 3) Forgot password on main website lead creates WEBSITE user only, NOT Candidate
+        fp_res = self.client.post("/api/auth/forgot-password/", json={"email": lead_email})
+        self.assertEqual(fp_res.status_code, 200)
+
+        # None of these emails appear in Admin Candidates, Counseller Candidates, or Consolidated Report
+        for em in (site_email, lead_email, evt_email):
+            res_list = self.client.get(f"/api/admin/students/?search={em}", headers=admin_headers).get_json()
+            self.assertEqual(res_list["count"], 0, f"{em} leaked into Admin Candidates!")
+            rep_res = self.client.get(f"/api/admin/reports/consolidated/?search={em}", headers=admin_headers).get_json()
+            self.assertEqual(rep_res["summary"]["total_candidates"], 0, f"{em} leaked into Consolidated Report!")
+
+        with self.app.app_context():
+            for em in (site_email, lead_email):
+                u = User.query.filter_by(email=em).first()
+                self.assertIsNotNone(u)
+                self.assertEqual(u.role, "WEBSITE")
+                self.assertIsNone(u.profile)
+                self.assertIsNone(u.internship)
+
+        # 4) Only registering directly in Certificate & Verification (/api/auth/register/) promotes user to Candidate
+        with patch("services.google_sheets.post_to_google_sheet", side_effect=fake_post), \
+             patch("services.google_sheets.threading.Thread", SyncThread), \
+             patch("services.email_service.async_send_lead_notification"):
+            cert_reg = self.client.post("/api/auth/register/", json={
+                "full_name": "Website Only User",
+                "email": site_email,
+                "password": "WebUser123!",
+                "confirm_password": "WebUser123!",
+                "candidate_code": "wingroo",
+                "mobile_number": "9876540001",
+                "candidate_type": "COLLEGE_INTERN",
+                "college_name": "Website College",
+                "department": "CSE",
+                "course": "B.E",
+                "project_name": "AI & ML",
+                "duration": "15 Days Internship Program",
+                "branch": "100ft",
+                "internship_mode": "Offline",
+                "gender": "MALE",
+            })
+        self.assertEqual(cert_reg.status_code, 201)
+        self.assertEqual(cert_reg.get_json()["user"]["role"], "STUDENT")
+        self.assertEqual(sheet_calls[-1]["sheet_name"], "Student Registration")
+
+        res_after = self.client.get(f"/api/admin/students/?search={site_email}", headers=admin_headers).get_json()
+        self.assertEqual(res_after["count"], 1)
+
+        with self.app.app_context():
+            for em in (site_email, lead_email):
+                u = User.query.filter_by(email=em).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+            try:
+                from database import get_db_connection
+                conn, db_type = get_db_connection()
+                ph = "%s" if db_type == "mysql" else "?"
+                cur = conn.cursor()
+                cur.execute(f"DELETE FROM internship_applications WHERE email = {ph}", (lead_email,))
+                cur.execute(f"DELETE FROM event_registrations WHERE email = {ph}", (evt_email,))
+                conn.commit()
+                conn.close()
+            except Exception:
+                pass
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(BackendQATestCase)

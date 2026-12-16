@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../../context/Auth";
-import { api, errorText, saveTokens } from "../../services/api";
+import { api, clearSession, errorText, saveTokens } from "../../services/api";
 import { Field, Notice } from "../../components/Common";
 import StudentFields from "../../components/StudentFields";
 import logo from "../../assets/WINGROO.jpeg";
@@ -143,7 +143,7 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
         window.dispatchEvent(new CustomEvent('wingroo_counseller_logged_in', { detail: u }));
         window.dispatchEvent(new Event('wingroo_auth_state_changed'));
         navigate(`${prefix}/counseller/dashboard`);
-      } else {
+      } else if (u.role === "STUDENT" || u.role === "CANDIDATE") {
         sessionStorage.removeItem('wingroo_admin_auth');
         localStorage.removeItem('wingroo_admin_auth');
         sessionStorage.removeItem('wingroo_admin_user');
@@ -157,6 +157,9 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
         window.dispatchEvent(new CustomEvent('wingroo_student_logged_in', { detail: u }));
         window.dispatchEvent(new Event('wingroo_auth_state_changed'));
         navigate(`${prefix}/student/dashboard`);
+      } else {
+        clearSession();
+        setError("This account was created on the main website only. Please use the 'First Time (Register)' tab with your Wingroo candidate code to register in Certificate & Verification.");
       }
     } catch (e) {
       if (e?.response?.data?.code === 'CONCURRENT_LOGIN_BLOCKED' || e?.response?.data?.can_force) {
