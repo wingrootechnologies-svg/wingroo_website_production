@@ -52,6 +52,7 @@ export default function Shell() {
   const counsellerLinks = [
     [`${prefix}/counseller/dashboard`, "grid", "Dashboard"],
     [`${prefix}/counseller/candidates`, "people", "Candidates"],
+    [`${prefix}/counseller/leads`, "megaphone", "Leads"],
   ];
 
   const staffLinks = counseller ? counsellerLinks : adminLinks;

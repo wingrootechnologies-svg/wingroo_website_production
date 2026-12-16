@@ -112,6 +112,7 @@ def create_app():
                 for col_def in [
                     "active_session_id VARCHAR(100) DEFAULT NULL",
                     "active_session_time DATETIME DEFAULT NULL",
+                    "contact_email VARCHAR(254) DEFAULT NULL",
                     "phone VARCHAR(20) DEFAULT NULL",
                     "branch VARCHAR(50) DEFAULT NULL",
                     "dob VARCHAR(20) DEFAULT NULL",

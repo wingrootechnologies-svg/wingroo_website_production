@@ -1478,6 +1478,174 @@ class BackendQATestCase(unittest.TestCase):
             except Exception:
                 pass
 
+    def test_30_counseller_email_priority_enddate_and_leads(self):
+        """
+        QA Test for 6 updates:
+        1) Counseller dedicated contact_email + credentials/password email delivery
+        2) APPOINTMENT_ISSUED status filter in Admin & Counseller
+        3) Priority-wise candidate sorting (REGISTERED -> IN_PROGRESS -> CERTIFICATE_ISSUED)
+        4) Counseller sets end_date + Send to Admin -> enables Admin Certificate Generation
+        5) Counseller Website Leads tab CRUD (FOLLOW_UP, NOT_INTERESTED, CONVERTED)
+        """
+        import uuid
+        from unittest.mock import patch
+        from models import WebsiteLeadTracking
+
+        suffix = uuid.uuid4().hex[:6]
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        c_username = f"counseller_{suffix}"
+        c_mail = f"counseller_mail_{suffix}@wingrootech.com"
+        sent_creds = []
+
+        def fake_creds(payload):
+            sent_creds.append(payload)
+
+        # 1. Create Counseller with separate username & contact_email
+        with patch("services.email_service.async_send_counseller_credentials", side_effect=fake_creds):
+            c_res = self.client.post("/api/admin/counsellors/", json={
+                "full_name": "Kiran Counseller",
+                "email": c_username,
+                "contact_email": c_mail,
+                "password": "CounsPass99!",
+                "branch": "100ft",
+                "phone": "9876543210",
+            }, headers=admin_headers)
+        self.assertEqual(c_res.status_code, 201)
+        c_id = c_res.get_json()["counseller"]["id"]
+        self.assertEqual(c_res.get_json()["counseller"]["contact_email"], c_mail)
+        self.assertEqual(len(sent_creds), 1)
+        self.assertEqual(sent_creds[0]["contact_email"], c_mail)
+        self.assertEqual(sent_creds[0]["username"], c_username)
+        self.assertEqual(sent_creds[0]["password"], "CounsPass99!")
+
+        # Counseller can log in with contact_email or username
+        clog = self.client.post("/api/auth/login/", json={"email": c_mail, "password": "CounsPass99!"})
+        self.assertEqual(clog.status_code, 200)
+        c_headers = {"Authorization": f"Bearer {clog.get_json()['access']}"}
+
+        # Register 3 candidates to test priority order & Counseller end_date -> Admin cert generation
+        tag = f"prio_{suffix}"
+        s_ids = []
+        for idx in range(3):
+            reg = self.client.post("/api/auth/register/", json={
+                "full_name": f"Prio {idx} {tag}",
+                "email": f"{tag}_{idx}@wingroo-test.local",
+                "password": "Pass@1234",
+                "confirm_password": "Pass@1234",
+                "candidate_code": "wingroo",
+                "mobile_number": f"987650010{idx}",
+                "candidate_type": "COLLEGE_INTERN",
+                "college_name": "PSG Tech",
+                "department": "CSE",
+                "course": "B.E",
+                "project_name": "AI & ML",
+                "duration": "15 Days Internship Program",
+                "branch": "100ft",
+                "start_date": "2026-12-01",
+                "internship_mode": "Offline",
+                "gender": "MALE",
+            })
+            self.assertEqual(reg.status_code, 201)
+            s_ids.append(reg.get_json()["user"]["id"])
+
+        # Promote s_ids[0] -> CERTIFICATE_ISSUED via Counseller end_date + Send to Admin -> Admin Approve -> Admin Generate Cert
+        send0 = self.client.post(f"/api/counseller/students/{s_ids[0]}/send-to-admin/", json={
+            "payment_method": "UPI",
+            "payment_amount": "500",
+            "end_date": "2026-12-15",
+        }, headers=c_headers)
+        self.assertEqual(send0.status_code, 200)
+        self.assertEqual(send0.get_json()["student"]["end_date"], "2026-12-15")
+        iid0 = send0.get_json()["student"]["internship_id"]
+
+        self.assertEqual(self.client.post(f"/api/admin/students/{s_ids[0]}/approve/", headers=admin_headers).status_code, 200)
+        # Generate certificate directly using Counseller's end_date without Admin end-date PATCH
+        gen0 = self.client.post(f"/api/admin/certificates/generate/{iid0}/", headers=admin_headers)
+        self.assertEqual(gen0.status_code, 201)
+
+        # Promote s_ids[1] -> IN_PROGRESS (Appointment Issued)
+        self.client.post(f"/api/counseller/students/{s_ids[1]}/send-to-admin/", json={
+            "payment_method": "Cash",
+            "payment_amount": "300",
+        }, headers=c_headers)
+        self.assertEqual(self.client.post(f"/api/admin/students/{s_ids[1]}/approve/", headers=admin_headers).status_code, 200)
+        # s_ids[2] remains REGISTERED (Pending Approval)
+
+        # 2. Verify APPOINTMENT_ISSUED status filter in both Admin & Counseller
+        adm_appt = self.client.get(f"/api/admin/students/?status=APPOINTMENT_ISSUED&search={tag}", headers=admin_headers).get_json()
+        self.assertEqual(adm_appt["count"], 1)
+        self.assertEqual(adm_appt["results"][0]["id"], s_ids[1])
+        cns_appt = self.client.get(f"/api/counseller/students/?status=APPOINTMENT_ISSUED&search={tag}", headers=c_headers).get_json()
+        self.assertEqual(cns_appt["count"], 1)
+        self.assertEqual(cns_appt["results"][0]["id"], s_ids[1])
+
+        # 3. Verify priority order: Pending Approval (REGISTERED) -> IN_PROGRESS -> CERTIFICATE_ISSUED
+        ordered = self.client.get(f"/api/admin/students/?search={tag}", headers=admin_headers).get_json()["results"]
+        self.assertEqual([r["status"] for r in ordered], ["REGISTERED", "IN_PROGRESS", "CERTIFICATE_ISSUED"])
+
+        # 4. Verify Counseller Website Leads endpoint (Follow Up / Not Interested / Converted)
+        lead_email = f"cns_lead_{suffix}@wingroo-test.local"
+        lead_res = self.client.post("/api/internship/", json={
+            "name": f"Website Lead {suffix}",
+            "email": lead_email,
+            "phone": "9876541111",
+            "college": "CIT",
+            "course": "IT",
+            "technology": "Cloud Computing",
+        })
+        self.assertEqual(lead_res.status_code, 201)
+        lead_id = lead_res.get_json()["application_id"]
+
+        leads_list = self.client.get(f"/api/counseller/leads/?search={lead_email}", headers=c_headers)
+        self.assertEqual(leads_list.status_code, 200)
+        self.assertEqual(leads_list.get_json()["count"], 1)
+
+        # Follow Up requires date + notes
+        bad_fu = self.client.put(f"/api/counseller/leads/INTERNSHIP/{lead_id}/", json={"status": "FOLLOW_UP"}, headers=c_headers)
+        self.assertEqual(bad_fu.status_code, 400)
+        ok_fu = self.client.put(f"/api/counseller/leads/INTERNSHIP/{lead_id}/", json={
+            "status": "FOLLOW_UP",
+            "followup_date": "2026-12-20",
+            "notes": "Call back after semester exams",
+        }, headers=c_headers)
+        self.assertEqual(ok_fu.status_code, 200)
+        self.assertEqual(ok_fu.get_json()["lead"]["status"], "FOLLOW_UP")
+
+        # Not Interested requires reason/notes
+        bad_ni = self.client.put(f"/api/counseller/leads/INTERNSHIP/{lead_id}/", json={"status": "NOT_INTERESTED"}, headers=c_headers)
+        self.assertEqual(bad_ni.status_code, 400)
+        ok_ni = self.client.put(f"/api/counseller/leads/INTERNSHIP/{lead_id}/", json={
+            "status": "NOT_INTERESTED",
+            "notes": "Joined elsewhere",
+        }, headers=c_headers)
+        self.assertEqual(ok_ni.status_code, 200)
+
+        # Converted saves cleanly
+        ok_conv = self.client.put(f"/api/counseller/leads/INTERNSHIP/{lead_id}/", json={
+            "status": "CONVERTED",
+        }, headers=c_headers)
+        self.assertEqual(ok_conv.status_code, 200)
+        self.assertEqual(ok_conv.get_json()["lead"]["status"], "CONVERTED")
+
+        # Cleanup
+        with self.app.app_context():
+            for uid in [*s_ids, c_id]:
+                u = User.query.filter_by(id=uid).first()
+                if u:
+                    db.session.delete(u)
+            WebsiteLeadTracking.query.filter_by(source_type="INTERNSHIP", source_id=lead_id).delete()
+            db.session.commit()
+            try:
+                from database import get_db_connection
+                conn, db_type = get_db_connection()
+                ph = "%s" if db_type == "mysql" else "?"
+                cur = conn.cursor()
+                cur.execute(f"DELETE FROM internship_applications WHERE id = {ph}", (lead_id,))
+                conn.commit()
+                conn.close()
+            except Exception:
+                pass
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(BackendQATestCase)

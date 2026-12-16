@@ -69,6 +69,7 @@ export default function CounsellerCandidates() {
           initDrafts[s.id] = {
             payment_method: s.payment_method || "",
             payment_amount: s.payment_amount || "",
+            end_date: s.end_date || "",
           };
         }
         setDrafts(initDrafts);
@@ -98,6 +99,7 @@ export default function CounsellerCandidates() {
       [updatedStudent.id]: {
         payment_method: updatedStudent.payment_method || "",
         payment_amount: updatedStudent.payment_amount || "",
+        end_date: updatedStudent.end_date || "",
       },
     }));
   }
@@ -131,6 +133,14 @@ export default function CounsellerCandidates() {
     setDrafts((prev) => ({
       ...prev,
       [studentId]: { ...(prev[studentId] || {}), payment_amount: value },
+    }));
+  }
+
+  function handleEndDateChange(studentId, value) {
+    setSavedRows((s) => ({ ...s, [studentId]: false }));
+    setDrafts((prev) => ({
+      ...prev,
+      [studentId]: { ...(prev[studentId] || {}), end_date: value },
     }));
   }
 
@@ -183,10 +193,14 @@ export default function CounsellerCandidates() {
     setSuccessMsg("");
     setBusyRows((b) => ({ ...b, [student.id]: true }));
     try {
-      const res = await api.post(`/counseller/students/${student.id}/send-to-admin/`, {
+      const payload = {
         payment_method: method,
         payment_amount: amountStr,
-      });
+      };
+      if (draft.end_date !== undefined) {
+        payload.end_date = draft.end_date || "";
+      }
+      const res = await api.post(`/counseller/students/${student.id}/send-to-admin/`, payload);
       if (res.data?.student) updateStudentRow(res.data.student);
       setSavedRows((s) => ({ ...s, [student.id]: true }));
       setSuccessMsg(res.data?.message || `${student.full_name} sent to Admin!`);
@@ -300,8 +314,15 @@ export default function CounsellerCandidates() {
               onChange={(e) => updateImmediateFilter("status", e.target.value)}
             >
               <option value="">All statuses</option>
-              {["REGISTERED", "IN_PROGRESS", "CERTIFICATE_ISSUED"].map((st) => (
-                <option key={st}>{st}</option>
+              {[
+                ["REGISTERED", "REGISTERED"],
+                ["APPOINTMENT_ISSUED", "Appointment Issued"],
+                ["IN_PROGRESS", "IN_PROGRESS"],
+                ["CERTIFICATE_ISSUED", "CERTIFICATE_ISSUED"],
+              ].map(([val, lbl]) => (
+                <option key={val} value={val}>
+                  {lbl}
+                </option>
               ))}
             </select>
           </div>
@@ -388,9 +409,10 @@ export default function CounsellerCandidates() {
                         "Branch",
                         "Institution / College",
                         "Project",
-                        "Dates",
+                        "Dates & End Date",
                         "Payment Method",
                         "Amount",
+                        "Admin Approval",
                         "Status",
                       ].map((h) => (
                         <th key={h}>{h}</th>
@@ -402,8 +424,12 @@ export default function CounsellerCandidates() {
                       const draft = drafts[s.id] || {
                         payment_method: s.payment_method || "",
                         payment_amount: s.payment_amount || "",
+                        end_date: s.end_date || "",
                       };
                       const rowBusy = Boolean(busyRows[s.id]);
+                      const isAdminApproved = ["IN_PROGRESS", "APPROVED", "CERTIFICATE_ISSUED", "COMPLETED"].includes(s.status);
+                      const isRejected = s.status === "REJECTED";
+                      const endDateChanged = Boolean((draft.end_date || "") && (draft.end_date || "") !== (s.end_date || ""));
                       return (
                         <tr key={s.id}>
                           <td>
@@ -437,11 +463,29 @@ export default function CounsellerCandidates() {
                           </td>
                           <td>{s.college_name}</td>
                           <td>{s.project_name}</td>
-                          <td className="text-nowrap">
-                            {dateLabel(s.start_date)}
-                            <small className="d-block">
-                              to {dateLabel(s.end_date)}
-                            </small>
+                          <td>
+                            <div className="text-nowrap small mb-1">
+                              <strong>Start:</strong> {dateLabel(s.start_date)}
+                            </div>
+                            <div style={{ minWidth: "145px" }}>
+                              <label className="form-label mb-0 text-secondary" style={{ fontSize: "0.7rem" }}>
+                                End Date (for Certificate)
+                              </label>
+                              <input
+                                type="date"
+                                className="form-control form-control-sm"
+                                min={s.start_date || undefined}
+                                aria-label={`End date for ${s.full_name}`}
+                                value={draft.end_date || ""}
+                                disabled={rowBusy || Boolean(s.certificate)}
+                                onChange={(e) => handleEndDateChange(s.id, e.target.value)}
+                              />
+                              {s.end_date && (
+                                <small className="text-success d-block mt-1" style={{ fontSize: "0.68rem" }}>
+                                  <i className="bi bi-calendar-check me-1"></i>Sent: {dateLabel(s.end_date)}
+                                </small>
+                              )}
+                            </div>
                           </td>
                           <td>
                             <div className="d-flex flex-column gap-1 text-nowrap">
@@ -508,6 +552,37 @@ export default function CounsellerCandidates() {
                             })()}
                           </td>
                           <td>
+                            {isAdminApproved ? (
+                              <div className="d-flex flex-column gap-1">
+                                <span
+                                  className="badge text-bg-success d-inline-flex align-items-center gap-1"
+                                  style={{ width: "fit-content", fontSize: "0.75rem" }}
+                                  title="Admin has approved this candidate"
+                                >
+                                  <i className="bi bi-bell-fill"></i> Admin Approved
+                                </span>
+                                <small className="text-success fw-semibold" style={{ fontSize: "0.7rem" }}>
+                                  {s.status === "CERTIFICATE_ISSUED" ? "Certificate Issued" : "Appointment Issued"}
+                                </small>
+                              </div>
+                            ) : isRejected ? (
+                              <span
+                                className="badge text-bg-danger d-inline-flex align-items-center gap-1"
+                                style={{ width: "fit-content", fontSize: "0.75rem" }}
+                              >
+                                <i className="bi bi-x-circle-fill"></i> Rejected
+                              </span>
+                            ) : (
+                              <span
+                                className="badge text-bg-danger d-inline-flex align-items-center gap-1"
+                                style={{ width: "fit-content", fontSize: "0.75rem" }}
+                                title="Waiting for Admin approval"
+                              >
+                                <i className="bi bi-exclamation-circle-fill"></i> Not Approved
+                              </span>
+                            )}
+                          </td>
+                          <td>
                             {s.sent_to_admin ? (
                               <div className="d-flex flex-column gap-1">
                                 <span className="badge text-bg-success d-inline-flex align-items-center gap-1" style={{ width: "fit-content", fontSize: "0.75rem" }}>
@@ -518,9 +593,22 @@ export default function CounsellerCandidates() {
                                     Receipt: {s.receipt_number}
                                   </small>
                                 )}
-                                <small className="text-success fw-semibold" style={{ fontSize: "0.72rem" }}>
-                                  <i className="bi bi-unlock-fill me-1"></i>Unlocked for Admin
-                                </small>
+                                {endDateChanged && !s.certificate && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-sm btn-primary text-nowrap d-inline-flex align-items-center gap-1 shadow-sm mt-1"
+                                    style={{ width: "fit-content", fontSize: "0.75rem" }}
+                                    disabled={rowBusy}
+                                    onClick={() => handleSendToAdmin(s)}
+                                  >
+                                    <i className="bi bi-send-check"></i> Send End Date to Admin
+                                  </button>
+                                )}
+                                {!endDateChanged && (
+                                  <small className="text-success fw-semibold" style={{ fontSize: "0.72rem" }}>
+                                    <i className="bi bi-unlock-fill me-1"></i>Unlocked for Admin
+                                  </small>
+                                )}
                               </div>
                             ) : (
                               <div className="d-flex flex-column gap-1">

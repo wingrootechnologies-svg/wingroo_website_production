@@ -2,7 +2,7 @@ import csv
 import io
 from datetime import date, datetime, timezone
 from flask import Blueprint, request, jsonify, make_response, current_app, g
-from models import db, User, StudentProfile, Internship, Certificate
+from models import db, User, StudentProfile, Internship, Certificate, WebsiteLeadTracking
 from services.auth import admin_required, counseller_required, student_data, certificate_data, ensure_student_records
 from services.pdf import snapshot_data, render_certificate_pdf
 from services.certificate import generate_certificate
@@ -103,7 +103,7 @@ def _students_list_payload(host_url, enforced_branch=None):
     status_filter = (request.args.get("status") or "").strip().upper()
     if status_filter == "REGISTERED":
         query = query.filter(Internship.status.in_(["REGISTERED", "PENDING_APPROVAL", "PENDING"]))
-    elif status_filter == "IN_PROGRESS":
+    elif status_filter in ("IN_PROGRESS", "APPOINTMENT_ISSUED"):
         query = query.filter(Internship.status.in_(["IN_PROGRESS", "APPROVED", "COMPLETED"]))
     elif status_filter:
         query = query.filter(Internship.status == status_filter)
@@ -155,7 +155,18 @@ def _students_list_payload(host_url, enforced_branch=None):
         page = 1
     page_size = 20
 
-    users = query.order_by(User.created_at.desc()).offset((page - 1) * page_size).limit(page_size).all()
+    priority_order = db.case(
+        (Internship.status.in_(["REGISTERED", "PENDING_APPROVAL", "PENDING"]), 1),
+        (Internship.status.in_(["IN_PROGRESS", "APPROVED"]), 2),
+        (Internship.status.in_(["CERTIFICATE_ISSUED", "COMPLETED"]), 3),
+        else_=4,
+    )
+    users = (
+        query.order_by(priority_order.asc(), User.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+        .all()
+    )
     results = [student_data(u, host_url) for u in users]
 
     return {
@@ -788,6 +799,18 @@ def counseller_students():
     return jsonify(payload)
 
 
+def _parse_counseller_end_date(raw_date, start_date_obj):
+    if raw_date is None or str(raw_date).strip() == "":
+        return None, None
+    try:
+        parsed = date.fromisoformat(str(raw_date).strip().split("T")[0])
+    except ValueError:
+        return None, "Invalid End Date format. Use YYYY-MM-DD."
+    if start_date_obj and parsed < start_date_obj:
+        return None, "End Date cannot be earlier than Start Date."
+    return parsed, None
+
+
 @cert_admin_bp.route("/api/counseller/students/<int:pk>/payment/", methods=["PATCH", "POST"])
 @counseller_required
 def counseller_save_payment(pk):
@@ -809,6 +832,12 @@ def counseller_save_payment(pk):
     if err:
         return jsonify({"detail": err}), 400
 
+    if "end_date" in data:
+        end_d, end_err = _parse_counseller_end_date(data.get("end_date"), internship.start_date)
+        if end_err:
+            return jsonify({"detail": end_err}), 400
+        internship.end_date = end_d
+
     if "payment_method" in data:
         internship.payment_method = pm_norm
         if pm_norm == "IIE Candidate Intern":
@@ -821,7 +850,7 @@ def counseller_save_payment(pk):
 
     return jsonify({
         "success": True,
-        "message": f"Payment details saved for {user.full_name}.",
+        "message": f"Details saved for {user.full_name}.",
         "student": student_data(user, host_url),
     })
 
@@ -847,20 +876,34 @@ def counseller_send_to_admin(pk):
     if err:
         return jsonify({"detail": err}), 400
 
+    if "end_date" in data:
+        end_d, end_err = _parse_counseller_end_date(data.get("end_date"), internship.start_date)
+        if end_err:
+            return jsonify({"detail": end_err}), 400
+        if end_d is not None:
+            internship.end_date = end_d
+
+    was_sent = bool(internship.sent_to_admin)
     now_utc = datetime.now(timezone.utc)
     internship.payment_method = pm_norm
     internship.payment_amount = amt_val
     internship.sent_to_admin = True
-    internship.sent_to_admin_at = now_utc
+    internship.sent_to_admin_at = internship.sent_to_admin_at or now_utc
     internship.counseller_name = getattr(g.current_user, "full_name", None) or getattr(g.current_user, "email", "Wingroo Counseller")
     if not internship.receipt_number:
         internship.receipt_number = f"WR-RCP-{date.today().year}-{internship.id:04d}"
     internship.receipt_generated_at = internship.receipt_generated_at or now_utc
     db.session.commit()
 
+    extra_end = f" End Date ({internship.end_date.isoformat()}) updated for Admin certificate generation." if internship.end_date else ""
+    msg = (
+        f"Updated details sent to Admin for {user.full_name}.{extra_end}"
+        if was_sent
+        else f"{user.full_name} sent to Admin & Receipt {internship.receipt_number} generated!{extra_end}"
+    )
     return jsonify({
         "success": True,
-        "message": f"{user.full_name} sent to Admin & Receipt {internship.receipt_number} generated! Admin approval is now unlocked.",
+        "message": msg,
         "student": student_data(user, host_url),
     })
 
@@ -874,6 +917,7 @@ def _counseller_dict(u):
         "id": u.id,
         "full_name": u.full_name,
         "email": u.email,
+        "contact_email": getattr(u, "contact_email", None) or (u.email if "@" in (u.email or "") else ""),
         "phone": getattr(u, "phone", None) or "",
         "branch": getattr(u, "branch", None) or "ALL",
         "dob": getattr(u, "dob", None) or "",
@@ -897,7 +941,8 @@ def admin_counsellors():
 
     data = request.get_json() or {}
     full_name = (data.get("full_name") or "").strip()
-    email = (data.get("email") or "").strip().lower()
+    email = (data.get("email") or data.get("username") or "").strip().lower()
+    contact_email = (data.get("contact_email") or "").strip().lower() or (email if "@" in email else "")
     password = (data.get("password") or "").strip()
     branch = (data.get("branch") or "").strip()
     phone = (data.get("phone") or "").strip() or None
@@ -905,7 +950,9 @@ def admin_counsellors():
     if not full_name:
         return jsonify({"detail": "Counsellor full name is required."}), 400
     if not email:
-        return jsonify({"detail": "Username / email is required."}), 400
+        return jsonify({"detail": "Username is required."}), 400
+    if not contact_email or "@" not in contact_email:
+        return jsonify({"detail": "A valid counsellor Email address is required to send credentials."}), 400
     if not password or len(password) < 3:
         return jsonify({"detail": "Password (at least 3 characters) is required."}), 400
     if not branch:
@@ -918,6 +965,7 @@ def admin_counsellors():
     user = User(
         full_name=full_name,
         email=email,
+        contact_email=contact_email,
         branch=branch,
         role="COUNSELLER",
         is_staff=True,
@@ -929,23 +977,24 @@ def admin_counsellors():
     db.session.commit()
 
     email_queued = False
-    if "@" in email:
-        try:
-            from services.email_service import async_send_counseller_credentials
-            async_send_counseller_credentials({
-                "full_name": full_name,
-                "email": email,
-                "password": password,
-                "branch": branch,
-                "phone": phone,
-            })
-            email_queued = True
-        except Exception as mail_err:
-            print(f"[Counseller Email Notice] {mail_err}")
+    try:
+        from services.email_service import async_send_counseller_credentials
+        async_send_counseller_credentials({
+            "full_name": full_name,
+            "username": email,
+            "email": contact_email,
+            "contact_email": contact_email,
+            "password": password,
+            "branch": branch,
+            "phone": phone,
+        })
+        email_queued = True
+    except Exception as mail_err:
+        print(f"[Counseller Email Notice] {mail_err}")
 
     return jsonify({
         "success": True,
-        "message": f"Counseller {full_name} ({branch}) created successfully." + (" Credentials email sent." if email_queued else ""),
+        "message": f"Counseller {full_name} ({branch}) created successfully." + (f" Credentials sent to {contact_email}." if email_queued else ""),
         "counseller": _counseller_dict(user),
     }), 201
 
@@ -969,8 +1018,13 @@ def admin_counsellor_detail(pk):
         new_email = str(data["email"]).strip().lower()
         conflict = User.query.filter(db.func.lower(User.email) == new_email, User.id != user.id).first()
         if conflict:
-            return jsonify({"detail": "Another user already uses this email/username."}), 400
+            return jsonify({"detail": "Another user already uses this username/email."}), 400
         user.email = new_email
+    if "contact_email" in data:
+        ce = (str(data["contact_email"] or "").strip().lower())
+        if ce and "@" not in ce:
+            return jsonify({"detail": "Please enter a valid Email address."}), 400
+        user.contact_email = ce or (user.email if "@" in user.email else None)
     _apply_optional_counseller_fields(user, data)
     if data.get("branch"):
         user.branch = str(data["branch"]).strip()
@@ -984,12 +1038,15 @@ def admin_counsellor_detail(pk):
 
     db.session.commit()
 
-    if (new_pwd or data.get("resend_email")) and "@" in user.email:
+    mail_target = getattr(user, "contact_email", None) or (user.email if "@" in (user.email or "") else "")
+    if (new_pwd or data.get("resend_email")) and mail_target and "@" in mail_target:
         try:
             from services.email_service import async_send_counseller_credentials
             async_send_counseller_credentials({
                 "full_name": user.full_name,
-                "email": user.email,
+                "username": user.email,
+                "email": mail_target,
+                "contact_email": mail_target,
                 "password": new_pwd or "(Your existing password)",
                 "branch": getattr(user, "branch", None) or "ALL",
                 "phone": getattr(user, "phone", None),
@@ -1232,5 +1289,295 @@ def admin_consolidated_report_export():
     response.headers["Content-Type"] = "text/csv; charset=utf-8"
     response.headers["Content-Disposition"] = f'attachment; filename="Wingroo-Consolidated-Report-{today_str}.csv"'
     return response
+
+
+# =====================================================================
+# COUNSELLER PORTAL: MAIN WEBSITE LEADS TRACKING
+# =====================================================================
+
+_LEAD_STATUS_MAP = {
+    "new": "NEW",
+    "under review": "NEW",
+    "confirmed": "NEW",
+    "website registered": "NEW",
+    "follow up": "FOLLOW_UP",
+    "followup": "FOLLOW_UP",
+    "follow_up": "FOLLOW_UP",
+    "not interested": "NOT_INTERESTED",
+    "not_interested": "NOT_INTERESTED",
+    "not_intersted": "NOT_INTERESTED",
+    "converted": "CONVERTED",
+}
+
+_SOURCE_LABELS = {
+    "INTERNSHIP": "Internship Application",
+    "CONTACT": "Contact / Project Enquiry",
+    "EVENT": "Event Registration",
+    "WEBSITE_SIGNUP": "Website Portal Signup",
+}
+
+
+def _norm_lead_status(raw):
+    val = (str(raw or "").strip().lower())
+    return _LEAD_STATUS_MAP.get(val, "NEW")
+
+
+@cert_admin_bp.route("/api/counseller/leads/", methods=["GET"])
+@cert_admin_bp.route("/api/counseller/leads", methods=["GET"])
+@counseller_required
+def counseller_website_leads():
+    from database import get_db_connection
+
+    track_map = {
+        (t.source_type, int(t.source_id)): t
+        for t in WebsiteLeadTracking.query.all()
+    }
+
+    leads = []
+    conn, _ = get_db_connection()
+    try:
+        cur = conn.cursor()
+        # 1. Internship applications from main website
+        try:
+            cur.execute("SELECT * FROM internship_applications ORDER BY id DESC")
+            for row in cur.fetchall():
+                r = dict(row)
+                sid = int(r["id"])
+                tr = track_map.get(("INTERNSHIP", sid))
+                raw_st = tr.status if tr else _norm_lead_status(r.get("status"))
+                leads.append({
+                    "key": f"INTERNSHIP:{sid}",
+                    "source_type": "INTERNSHIP",
+                    "source_label": _SOURCE_LABELS["INTERNSHIP"],
+                    "source_id": sid,
+                    "reference_no": r.get("application_no") or f"INT-{sid}",
+                    "name": r.get("name") or "",
+                    "email": r.get("email") or "",
+                    "phone": r.get("phone") or "",
+                    "college": r.get("college") or "",
+                    "topic": " · ".join(x for x in (r.get("internship_type"), r.get("technology"), r.get("course")) if x),
+                    "message": r.get("message") or "",
+                    "status": raw_st,
+                    "followup_date": tr.followup_date if tr else "",
+                    "notes": tr.notes if tr else (r.get("notes") or ""),
+                    "updated_by": tr.updated_by if tr else "",
+                    "updated_at": tr.updated_at.isoformat() if (tr and tr.updated_at) else None,
+                    "created_at": str(r.get("created_at") or ""),
+                })
+        except Exception:
+            pass
+
+        # 2. Contact / Project inquiries
+        try:
+            cur.execute("SELECT * FROM contacts ORDER BY id DESC")
+            for row in cur.fetchall():
+                r = dict(row)
+                sid = int(r["id"])
+                tr = track_map.get(("CONTACT", sid))
+                raw_st = tr.status if tr else _norm_lead_status(r.get("status"))
+                leads.append({
+                    "key": f"CONTACT:{sid}",
+                    "source_type": "CONTACT",
+                    "source_label": _SOURCE_LABELS["CONTACT"],
+                    "source_id": sid,
+                    "reference_no": f"PRJ-{sid}",
+                    "name": r.get("name") or "",
+                    "email": r.get("email") or "",
+                    "phone": r.get("phone") or "",
+                    "college": "",
+                    "topic": r.get("subject") or "Contact Enquiry",
+                    "message": r.get("message") or "",
+                    "status": raw_st,
+                    "followup_date": tr.followup_date if tr else "",
+                    "notes": tr.notes if tr else (r.get("notes") or ""),
+                    "updated_by": tr.updated_by if tr else "",
+                    "updated_at": tr.updated_at.isoformat() if (tr and tr.updated_at) else None,
+                    "created_at": str(r.get("created_at") or ""),
+                })
+        except Exception:
+            pass
+
+        # 3. Event registrations
+        try:
+            cur.execute("SELECT * FROM event_registrations ORDER BY id DESC")
+            for row in cur.fetchall():
+                r = dict(row)
+                sid = int(r["id"])
+                tr = track_map.get(("EVENT", sid))
+                raw_st = tr.status if tr else _norm_lead_status(r.get("status"))
+                leads.append({
+                    "key": f"EVENT:{sid}",
+                    "source_type": "EVENT",
+                    "source_label": _SOURCE_LABELS["EVENT"],
+                    "source_id": sid,
+                    "reference_no": r.get("registration_no") or f"EVT-{sid}",
+                    "name": r.get("name") or "",
+                    "email": r.get("email") or "",
+                    "phone": r.get("phone") or "",
+                    "college": r.get("college") or "",
+                    "topic": r.get("event_title") or "Event Registration",
+                    "message": r.get("notes") or "",
+                    "status": raw_st,
+                    "followup_date": tr.followup_date if tr else "",
+                    "notes": tr.notes if tr else "",
+                    "updated_by": tr.updated_by if tr else "",
+                    "updated_at": tr.updated_at.isoformat() if (tr and tr.updated_at) else None,
+                    "created_at": str(r.get("created_at") or ""),
+                })
+        except Exception:
+            pass
+    finally:
+        conn.close()
+
+    # 4. Main website portal signups (role == 'WEBSITE')
+    web_users = User.query.filter_by(role="WEBSITE").order_by(User.created_at.desc()).all()
+    for wu in web_users:
+        tr = track_map.get(("WEBSITE_SIGNUP", wu.id))
+        raw_st = tr.status if tr else "NEW"
+        leads.append({
+            "key": f"WEBSITE_SIGNUP:{wu.id}",
+            "source_type": "WEBSITE_SIGNUP",
+            "source_label": _SOURCE_LABELS["WEBSITE_SIGNUP"],
+            "source_id": wu.id,
+            "reference_no": f"WEB-{wu.id}",
+            "name": wu.full_name or "",
+            "email": wu.email or "",
+            "phone": getattr(wu, "phone", None) or "",
+            "college": "",
+            "topic": "Website Portal Signup",
+            "message": f"Branch: {getattr(wu, 'branch', None) or '100ft'}",
+            "status": raw_st,
+            "followup_date": tr.followup_date if tr else "",
+            "notes": tr.notes if tr else "",
+            "updated_by": tr.updated_by if tr else "",
+            "updated_at": tr.updated_at.isoformat() if (tr and tr.updated_at) else None,
+            "created_at": wu.created_at.isoformat() if wu.created_at else "",
+        })
+
+    # Compute summary counts before filters
+    counts = {
+        "total": len(leads),
+        "new": sum(1 for l in leads if l["status"] == "NEW"),
+        "follow_up": sum(1 for l in leads if l["status"] == "FOLLOW_UP"),
+        "not_interested": sum(1 for l in leads if l["status"] == "NOT_INTERESTED"),
+        "converted": sum(1 for l in leads if l["status"] == "CONVERTED"),
+    }
+
+    search_q = (request.args.get("search") or "").strip().lower()
+    src_filter = (request.args.get("source_type") or "").strip().upper()
+    st_filter = (request.args.get("status") or "").strip().upper()
+
+    filtered = leads
+    if src_filter:
+        filtered = [l for l in filtered if l["source_type"] == src_filter]
+    if st_filter:
+        filtered = [l for l in filtered if l["status"] == st_filter]
+    if search_q:
+        filtered = [
+            l for l in filtered
+            if search_q in (l["name"] or "").lower()
+            or search_q in (l["email"] or "").lower()
+            or search_q in (l["phone"] or "").lower()
+            or search_q in (l["topic"] or "").lower()
+            or search_q in (l["reference_no"] or "").lower()
+        ]
+
+    filtered.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
+
+    return jsonify({
+        "counts": counts,
+        "count": len(filtered),
+        "results": filtered,
+    })
+
+
+@cert_admin_bp.route("/api/counseller/leads/<source_type>/<int:source_id>/", methods=["PUT", "PATCH"])
+@cert_admin_bp.route("/api/counseller/leads/<source_type>/<int:source_id>", methods=["PUT", "PATCH"])
+@counseller_required
+def counseller_update_website_lead(source_type, source_id):
+    src = (source_type or "").strip().upper()
+    if src not in _SOURCE_LABELS:
+        return jsonify({"detail": "Invalid lead source type."}), 400
+
+    data = request.get_json() or {}
+    raw_status = (data.get("status") or "").strip()
+    norm_status = _LEAD_STATUS_MAP.get(raw_status.lower())
+    if not norm_status and raw_status.upper() in ("NEW", "FOLLOW_UP", "NOT_INTERESTED", "CONVERTED"):
+        norm_status = raw_status.upper()
+    if not norm_status:
+        return jsonify({"detail": "Status must be Follow Up, Not Interested, Converted, or New."}), 400
+
+    followup_date = (data.get("followup_date") or "").strip() or None
+    notes = (data.get("notes") if data.get("notes") is not None else data.get("reason") or "").strip()
+
+    if norm_status == "FOLLOW_UP":
+        if not followup_date:
+            return jsonify({"detail": "Please choose a Follow-up Date when status is Follow Up."}), 400
+        try:
+            date.fromisoformat(followup_date.split("T")[0])
+        except ValueError:
+            return jsonify({"detail": "Invalid Follow-up Date format. Use YYYY-MM-DD."}), 400
+        if not notes:
+            return jsonify({"detail": "Please enter suggestion notes for Follow Up."}), 400
+    elif norm_status == "NOT_INTERESTED":
+        followup_date = None
+        if not notes:
+            return jsonify({"detail": "Please enter a reason when status is Not Interested."}), 400
+    elif norm_status == "CONVERTED":
+        followup_date = None
+
+    tr = WebsiteLeadTracking.query.filter_by(source_type=src, source_id=source_id).first()
+    if not tr:
+        tr = WebsiteLeadTracking(source_type=src, source_id=source_id)
+        db.session.add(tr)
+
+    tr.status = norm_status
+    tr.followup_date = followup_date
+    tr.notes = notes
+    tr.updated_by = getattr(g.current_user, "full_name", None) or getattr(g.current_user, "email", "Counseller")
+    db.session.commit()
+
+    # Sync back to legacy main website lead tables where applicable
+    table_map = {
+        "INTERNSHIP": "internship_applications",
+        "CONTACT": "contacts",
+        "EVENT": "event_registrations",
+    }
+    if src in table_map:
+        status_label_map = {
+            "NEW": "Under Review",
+            "FOLLOW_UP": "Follow Up",
+            "NOT_INTERESTED": "Not Interested",
+            "CONVERTED": "Converted",
+        }
+        try:
+            from database import get_db_connection
+            conn, db_type = get_db_connection()
+            cur = conn.cursor()
+            ph = "%s" if db_type == "mysql" else "?"
+            tbl = table_map[src]
+            cur.execute(
+                f"UPDATE {tbl} SET status = {ph}, notes = {ph} WHERE id = {ph}",
+                (status_label_map[norm_status], notes, source_id),
+            )
+            conn.commit()
+            conn.close()
+        except Exception:
+            pass
+
+    return jsonify({
+        "success": True,
+        "message": "Lead status saved successfully.",
+        "lead": {
+            "key": f"{src}:{source_id}",
+            "source_type": src,
+            "source_id": source_id,
+            "status": tr.status,
+            "followup_date": tr.followup_date or "",
+            "notes": tr.notes or "",
+            "updated_by": tr.updated_by or "",
+            "updated_at": tr.updated_at.isoformat() if tr.updated_at else None,
+        },
+    })
 
 
