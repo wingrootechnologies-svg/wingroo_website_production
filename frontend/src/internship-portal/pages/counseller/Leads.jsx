@@ -324,7 +324,7 @@ export default function CounsellerLeads() {
             loadLeads({ tab: activeTab, filters });
           }}
         >
-          <div className="col-lg-3">
+          <div className="col-md-4">
             <label className="form-label" htmlFor="lead-search">
               Search leads
             </label>
@@ -336,13 +336,13 @@ export default function CounsellerLeads() {
               onChange={(e) => setFilters({ ...filters, search: e.target.value })}
             />
           </div>
-          <div className="col-lg-2">
+          <div className="col-md-4">
             <label className="form-label" htmlFor="lead-branch">
               Branch / Location
             </label>
             <select
               id="lead-branch"
-              className="form-select"
+              className="form-select pe-4"
               value={filters.branch}
               onChange={(e) => updateFilterAndLoad("branch", e.target.value)}
             >
@@ -354,13 +354,13 @@ export default function CounsellerLeads() {
               ))}
             </select>
           </div>
-          <div className="col-lg-2">
+          <div className="col-md-4">
             <label className="form-label" htmlFor="lead-status">
               Lead Status
             </label>
             <select
               id="lead-status"
-              className="form-select"
+              className="form-select pe-4"
               value={filters.status}
               onChange={(e) => updateFilterAndLoad("status", e.target.value)}
             >
@@ -371,7 +371,7 @@ export default function CounsellerLeads() {
               <option value="CONVERTED">Converted</option>
             </select>
           </div>
-          <div className="col-md-2">
+          <div className="col-md-4">
             <label className="form-label" htmlFor="lead-start-date">
               Start / From Date
             </label>
@@ -383,7 +383,7 @@ export default function CounsellerLeads() {
               onChange={(e) => updateFilterAndLoad("start_date", e.target.value)}
             />
           </div>
-          <div className="col-md-2">
+          <div className="col-md-4">
             <label className="form-label" htmlFor="lead-end-date">
               End / To Date
             </label>
@@ -395,25 +395,19 @@ export default function CounsellerLeads() {
               onChange={(e) => updateFilterAndLoad("end_date", e.target.value)}
             />
           </div>
-          <div className="col-lg-1 d-flex align-items-end gap-1">
-            <button className="btn btn-primary w-100" title="Apply filters">
-              Apply
+          <div className="col-md-4 d-flex align-items-end gap-2">
+            <button className="btn btn-primary text-nowrap">Apply filters</button>
+            <button
+              type="button"
+              className="btn btn-light border text-nowrap"
+              onClick={() => {
+                setFilters(EMPTY_FILTERS);
+                loadLeads({ tab: activeTab, filters: EMPTY_FILTERS });
+              }}
+            >
+              Clear
             </button>
           </div>
-          {(filters.search || filters.branch || filters.status || filters.start_date || filters.end_date) && (
-            <div className="col-12 d-flex justify-content-end">
-              <button
-                type="button"
-                className="btn btn-sm btn-light border"
-                onClick={() => {
-                  setFilters(EMPTY_FILTERS);
-                  loadLeads({ tab: activeTab, filters: EMPTY_FILTERS });
-                }}
-              >
-                <i className="bi bi-x-circle me-1"></i>Clear Filters
-              </button>
-            </div>
-          )}
         </form>
 
         <Notice message={error} />
@@ -455,11 +449,11 @@ export default function CounsellerLeads() {
                             </small>
                           )}
                         </td>
-                        <td style={{ minWidth: "165px" }}>
+                        <td style={{ minWidth: "145px" }}>
                           <div className="small">{lead.email || "—"}</div>
                           <small className="text-secondary d-block mb-1">{lead.phone || "—"}</small>
                           <select
-                            className="form-select form-select-sm"
+                            className="form-select form-select-sm pe-4"
                             aria-label={`Branch for ${lead.name}`}
                             value={draft.branch || "100ft"}
                             disabled={busy}
@@ -472,7 +466,7 @@ export default function CounsellerLeads() {
                             ))}
                           </select>
                         </td>
-                        <td style={{ maxWidth: "230px" }}>
+                        <td style={{ maxWidth: "185px" }}>
                           <span className="badge bg-info-subtle text-info-emphasis border border-info-subtle mb-1">
                             {lead.source_label}
                           </span>
@@ -486,7 +480,7 @@ export default function CounsellerLeads() {
                             </small>
                           )}
                         </td>
-                        <td style={{ minWidth: "330px" }}>
+                        <td style={{ minWidth: "265px" }}>
                           <div className="d-flex align-items-center gap-2 mb-2 flex-wrap">
                             <span className={`badge ${badge.cls}`}>{badge.label}</span>
                             {lead.status === "FOLLOW_UP" && lead.followup_date && (
