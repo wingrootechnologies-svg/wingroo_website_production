@@ -10,25 +10,24 @@ const STATUS_BADGE = {
   CONVERTED: { label: "Converted", cls: "bg-success-subtle text-success-emphasis border border-success-subtle" },
 };
 
-const BASE_SEGMENTS = [
-  { key: "JOB", label: "Job Application", icon: "briefcase-fill" },
+const SHARED_SEGMENTS = [
   { key: "INTERNSHIP", label: "Internship Leads", icon: "mortarboard-fill" },
   { key: "CONTACT", label: "Contact Enquiry", icon: "chat-dots-fill" },
   { key: "EVENT", label: "Event", icon: "calendar-event-fill" },
 ];
 
-const ADMIN_EXTRA_SEGMENT = {
-  key: "CLIENT_ENQUIRY",
-  label: "Client Enquiry",
-  icon: "building-fill",
-};
+const ADMIN_SEGMENTS = [
+  { key: "JOB", label: "Job Application", icon: "briefcase-fill" },
+  ...SHARED_SEGMENTS,
+  { key: "CLIENT_ENQUIRY", label: "Client Enquiry", icon: "building-fill" },
+];
 
 export default function CounsellerLeads() {
   const { user } = useAuth();
   const isAdmin = (user?.role || "").toUpperCase() === "ADMIN";
-  const segments = isAdmin ? [...BASE_SEGMENTS, ADMIN_EXTRA_SEGMENT] : BASE_SEGMENTS;
+  const segments = isAdmin ? ADMIN_SEGMENTS : SHARED_SEGMENTS;
 
-  const [activeTab, setActiveTab] = useState("JOB");
+  const [activeTab, setActiveTab] = useState(() => (isAdmin ? "JOB" : "INTERNSHIP"));
   const [data, setData] = useState(null);
   const [drafts, setDrafts] = useState({});
   const [busyRows, setBusyRows] = useState({});
@@ -68,7 +67,13 @@ export default function CounsellerLeads() {
   }
 
   useEffect(() => {
-    loadLeads({ tab: activeTab });
+    const allowedKeys = segments.map((s) => s.key);
+    const targetTab = allowedKeys.includes(activeTab) ? activeTab : allowedKeys[0];
+    if (targetTab !== activeTab) {
+      setActiveTab(targetTab);
+      return;
+    }
+    loadLeads({ tab: targetTab });
   }, [activeTab, isAdmin]);
 
   function updateDraft(key, patch) {
