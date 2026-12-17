@@ -1352,36 +1352,37 @@ def counseller_website_leads():
     try:
         cur = conn.cursor()
 
-        # 1. Job Applications (Careers / Join Our Team) -> JOB tab
-        try:
-            cur.execute("SELECT * FROM job_applications ORDER BY id DESC")
-            for row in cur.fetchall():
-                r = dict(row)
-                sid = int(r["id"])
-                tr = track_map.get(("JOB", sid))
-                raw_st = tr.status if tr else _norm_lead_status(r.get("status"))
-                leads.append({
-                    "key": f"JOB:{sid}",
-                    "tab": "JOB",
-                    "source_type": "JOB",
-                    "source_label": _SOURCE_LABELS["JOB"],
-                    "source_id": sid,
-                    "reference_no": r.get("application_no") or f"JOB-{sid}",
-                    "name": r.get("name") or "",
-                    "email": r.get("email") or "",
-                    "phone": r.get("phone") or "",
-                    "college": r.get("experience_level") or "",
-                    "topic": r.get("technologies") or "Job Application",
-                    "message": r.get("message") or "",
-                    "status": raw_st,
-                    "followup_date": tr.followup_date if tr else "",
-                    "notes": tr.notes if tr else (r.get("notes") or ""),
-                    "updated_by": tr.updated_by if tr else "",
-                    "updated_at": tr.updated_at.isoformat() if (tr and tr.updated_at) else None,
-                    "created_at": str(r.get("created_at") or ""),
-                })
-        except Exception:
-            pass
+        # 1. Job Applications (Careers / Join Our Team) -> Admin JOB tab only
+        if is_admin:
+            try:
+                cur.execute("SELECT * FROM job_applications ORDER BY id DESC")
+                for row in cur.fetchall():
+                    r = dict(row)
+                    sid = int(r["id"])
+                    tr = track_map.get(("JOB", sid))
+                    raw_st = tr.status if tr else _norm_lead_status(r.get("status"))
+                    leads.append({
+                        "key": f"JOB:{sid}",
+                        "tab": "JOB",
+                        "source_type": "JOB",
+                        "source_label": _SOURCE_LABELS["JOB"],
+                        "source_id": sid,
+                        "reference_no": r.get("application_no") or f"JOB-{sid}",
+                        "name": r.get("name") or "",
+                        "email": r.get("email") or "",
+                        "phone": r.get("phone") or "",
+                        "college": r.get("experience_level") or "",
+                        "topic": r.get("technologies") or "Job Application",
+                        "message": r.get("message") or "",
+                        "status": raw_st,
+                        "followup_date": tr.followup_date if tr else "",
+                        "notes": tr.notes if tr else (r.get("notes") or ""),
+                        "updated_by": tr.updated_by if tr else "",
+                        "updated_at": tr.updated_at.isoformat() if (tr and tr.updated_at) else None,
+                        "created_at": str(r.get("created_at") or ""),
+                    })
+            except Exception:
+                pass
 
         # 2. Internship applications from main website -> INTERNSHIP tab
         try:
@@ -1514,12 +1515,12 @@ def counseller_website_leads():
     # Per-tab counts and overall counts before filters
     tab_counts = {
         "ALL": len(leads),
-        "JOB": sum(1 for l in leads if l["tab"] == "JOB"),
         "INTERNSHIP": sum(1 for l in leads if l["tab"] == "INTERNSHIP"),
         "CONTACT": sum(1 for l in leads if l["tab"] == "CONTACT"),
         "EVENT": sum(1 for l in leads if l["tab"] == "EVENT"),
     }
     if is_admin:
+        tab_counts["JOB"] = sum(1 for l in leads if l["tab"] == "JOB")
         tab_counts["CLIENT_ENQUIRY"] = sum(1 for l in leads if l["tab"] == "CLIENT_ENQUIRY")
 
     tab_filter = (request.args.get("tab") or "").strip().upper()
@@ -1576,8 +1577,8 @@ def counseller_update_website_lead(source_type, source_id):
     if src not in _SOURCE_LABELS:
         return jsonify({"detail": "Invalid lead source type."}), 400
     is_admin = getattr(getattr(g, "current_user", None), "role", "") == "ADMIN"
-    if src == "CLIENT_ENQUIRY" and not is_admin:
-        return jsonify({"detail": "Client Enquiry leads can only be updated from Admin panel."}), 403
+    if src in ("CLIENT_ENQUIRY", "JOB") and not is_admin:
+        return jsonify({"detail": f"{_SOURCE_LABELS[src]} leads can only be accessed and updated from Admin panel."}), 403
 
     data = request.get_json() or {}
     raw_status = (data.get("status") or "").strip()

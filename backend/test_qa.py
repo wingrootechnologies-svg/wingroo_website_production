@@ -1712,11 +1712,15 @@ class BackendQATestCase(unittest.TestCase):
         conn.commit()
         conn.close()
 
-        # 2. Verify Counseller segmented tabs & exclusion of CLIENT_ENQUIRY
-        c_job = self.client.get(f"/api/counseller/leads/?tab=JOB&search={suffix}", headers=c_headers).get_json()
-        self.assertEqual(c_job["count"], 1)
-        self.assertEqual(c_job["results"][0]["source_type"], "JOB")
-        self.assertNotIn("CLIENT_ENQUIRY", c_job["tab_counts"])
+        # 2. Verify Counseller segmented tabs exclude BOTH JOB and CLIENT_ENQUIRY
+        c_job_blocked = self.client.get(f"/api/counseller/leads/?tab=JOB&search={suffix}", headers=c_headers).get_json()
+        self.assertEqual(c_job_blocked["count"], 0)
+        self.assertNotIn("JOB", c_job_blocked["tab_counts"])
+        self.assertNotIn("CLIENT_ENQUIRY", c_job_blocked["tab_counts"])
+        self.assertEqual(
+            self.client.put(f"/api/counseller/leads/JOB/{job_id}/", json={"status": "CONVERTED"}, headers=c_headers).status_code,
+            403,
+        )
 
         c_con = self.client.get(f"/api/counseller/leads/?tab=CONTACT&search={suffix}", headers=c_headers).get_json()
         self.assertEqual(c_con["count"], 1)
@@ -1729,21 +1733,26 @@ class BackendQATestCase(unittest.TestCase):
             403,
         )
 
-        # 3. Counseller updates JOB lead to FOLLOW_UP -> immediately visible in Admin Leads
-        fu_res = self.client.put(f"/api/counseller/leads/JOB/{job_id}/", json={
+        # 3. Counseller updates INTERNSHIP lead to FOLLOW_UP -> immediately visible in Admin Leads
+        fu_res = self.client.put(f"/api/counseller/leads/INTERNSHIP/{int_id}/", json={
             "status": "FOLLOW_UP",
             "followup_date": "2026-12-25",
-            "notes": "Schedule technical interview",
+            "notes": "Call candidate tomorrow",
         }, headers=c_headers)
         self.assertEqual(fu_res.status_code, 200)
 
+        adm_int = self.client.get(f"/api/admin/leads/?tab=INTERNSHIP&search={suffix}", headers=admin_headers).get_json()
+        self.assertEqual(adm_int["count"], 1)
+        self.assertEqual(adm_int["results"][0]["status"], "FOLLOW_UP")
+        self.assertEqual(adm_int["results"][0]["followup_date"], "2026-12-25")
+        self.assertEqual(adm_int["results"][0]["notes"], "Call candidate tomorrow")
+
+        # Admin sees JOB tab & CLIENT_ENQUIRY tab
         adm_job = self.client.get(f"/api/admin/leads/?tab=JOB&search={suffix}", headers=admin_headers).get_json()
         self.assertEqual(adm_job["count"], 1)
-        self.assertEqual(adm_job["results"][0]["status"], "FOLLOW_UP")
-        self.assertEqual(adm_job["results"][0]["followup_date"], "2026-12-25")
-        self.assertEqual(adm_job["results"][0]["notes"], "Schedule technical interview")
+        self.assertEqual(adm_job["results"][0]["source_type"], "JOB")
+        self.assertIn("JOB", adm_job["tab_counts"])
 
-        # Admin sees CLIENT_ENQUIRY tab with Project lead
         adm_cli = self.client.get(f"/api/admin/leads/?tab=CLIENT_ENQUIRY&search={suffix}", headers=admin_headers).get_json()
         self.assertEqual(adm_cli["count"], 1)
         self.assertEqual(adm_cli["results"][0]["source_id"], c_prj_id)
