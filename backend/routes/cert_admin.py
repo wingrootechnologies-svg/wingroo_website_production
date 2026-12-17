@@ -1299,14 +1299,21 @@ _LEAD_STATUS_MAP = {
     "new": "NEW",
     "under review": "NEW",
     "confirmed": "NEW",
+    "waitlist": "NEW",
     "website registered": "NEW",
     "follow up": "FOLLOW_UP",
     "followup": "FOLLOW_UP",
     "follow_up": "FOLLOW_UP",
+    "in discussion": "FOLLOW_UP",
+    "proposal sent": "FOLLOW_UP",
+    "in progress": "FOLLOW_UP",
     "not interested": "NOT_INTERESTED",
     "not_interested": "NOT_INTERESTED",
     "not_intersted": "NOT_INTERESTED",
+    "cancelled": "NOT_INTERESTED",
     "converted": "CONVERTED",
+    "completed": "CONVERTED",
+    "attended": "CONVERTED",
 }
 
 _SOURCE_LABELS = {
@@ -1330,6 +1337,53 @@ _TAB_SOURCES = {
 def _norm_lead_status(raw):
     val = (str(raw or "").strip().lower())
     return _LEAD_STATUS_MAP.get(val, "NEW")
+
+
+def _lead_date_iso(raw_dt):
+    s = str(raw_dt or "").strip()
+    if not s:
+        return None
+    date_part = s.split("T")[0].split(" ")[0]
+    return _parse_iso_date(date_part)
+
+
+def _compute_branch_lead_analytics(rows):
+    canonical = {"100ft": "100ft", "hopes": "Hopes", "kuniyamuthur": "Kuniyamuthur"}
+    ordered_keys = ["100ft", "Hopes", "Kuniyamuthur"]
+    buckets = {
+        k: {"branch": k, "total": 0, "new_count": 0, "follow_up_count": 0, "not_interested_count": 0, "converted_count": 0}
+        for k in ordered_keys
+    }
+    for l in rows:
+        raw_b = (l.get("branch") or "100ft").strip() or "100ft"
+        b_name = canonical.get(raw_b.lower(), raw_b)
+        if b_name not in buckets:
+            buckets[b_name] = {"branch": b_name, "total": 0, "new_count": 0, "follow_up_count": 0, "not_interested_count": 0, "converted_count": 0}
+        st = l.get("status") or "NEW"
+        buckets[b_name]["total"] += 1
+        if st == "CONVERTED":
+            buckets[b_name]["converted_count"] += 1
+        elif st == "NOT_INTERESTED":
+            buckets[b_name]["not_interested_count"] += 1
+        elif st == "FOLLOW_UP":
+            buckets[b_name]["follow_up_count"] += 1
+        else:
+            buckets[b_name]["new_count"] += 1
+
+    analytics = []
+    for k in [*ordered_keys, *[bk for bk in buckets.keys() if bk not in ordered_keys]]:
+        b = buckets[k]
+        tot = b["total"]
+        def _pct(n):
+            return round((n * 100.0) / tot, 1) if tot > 0 else 0.0
+        analytics.append({
+            **b,
+            "new_pct": _pct(b["new_count"]),
+            "follow_up_pct": _pct(b["follow_up_count"]),
+            "not_interested_pct": _pct(b["not_interested_count"]),
+            "converted_pct": _pct(b["converted_count"]),
+        })
+    return analytics
 
 
 @cert_admin_bp.route("/api/counseller/leads/", methods=["GET"])
@@ -1361,6 +1415,7 @@ def counseller_website_leads():
                     sid = int(r["id"])
                     tr = track_map.get(("JOB", sid))
                     raw_st = tr.status if tr else _norm_lead_status(r.get("status"))
+                    branch_val = (getattr(tr, "branch", None) if tr else None) or r.get("branch") or "100ft"
                     leads.append({
                         "key": f"JOB:{sid}",
                         "tab": "JOB",
@@ -1371,6 +1426,7 @@ def counseller_website_leads():
                         "name": r.get("name") or "",
                         "email": r.get("email") or "",
                         "phone": r.get("phone") or "",
+                        "branch": branch_val,
                         "college": r.get("experience_level") or "",
                         "topic": r.get("technologies") or "Job Application",
                         "message": r.get("message") or "",
@@ -1392,6 +1448,7 @@ def counseller_website_leads():
                 sid = int(r["id"])
                 tr = track_map.get(("INTERNSHIP", sid))
                 raw_st = tr.status if tr else _norm_lead_status(r.get("status"))
+                branch_val = (getattr(tr, "branch", None) if tr else None) or r.get("branch") or "100ft"
                 leads.append({
                     "key": f"INTERNSHIP:{sid}",
                     "tab": "INTERNSHIP",
@@ -1402,6 +1459,7 @@ def counseller_website_leads():
                     "name": r.get("name") or "",
                     "email": r.get("email") or "",
                     "phone": r.get("phone") or "",
+                    "branch": branch_val,
                     "college": r.get("college") or "",
                     "topic": " · ".join(x for x in (r.get("internship_type"), r.get("technology"), r.get("course")) if x),
                     "message": r.get("message") or "",
@@ -1430,6 +1488,7 @@ def counseller_website_leads():
                 src_type = "CONTACT" if is_internship_enquiry else "CLIENT_ENQUIRY"
                 tr = track_map.get((src_type, sid)) or track_map.get(("CONTACT", sid))
                 raw_st = tr.status if tr else _norm_lead_status(r.get("status"))
+                branch_val = (getattr(tr, "branch", None) if tr else None) or r.get("branch") or "100ft"
                 leads.append({
                     "key": f"{src_type}:{sid}",
                     "tab": src_type,
@@ -1440,6 +1499,7 @@ def counseller_website_leads():
                     "name": r.get("name") or "",
                     "email": r.get("email") or "",
                     "phone": r.get("phone") or "",
+                    "branch": branch_val,
                     "college": "",
                     "topic": subj or ("Internship Inquiry" if is_internship_enquiry else "Project Inquiry"),
                     "message": r.get("message") or "",
@@ -1461,6 +1521,7 @@ def counseller_website_leads():
                 sid = int(r["id"])
                 tr = track_map.get(("EVENT", sid))
                 raw_st = tr.status if tr else _norm_lead_status(r.get("status"))
+                branch_val = (getattr(tr, "branch", None) if tr else None) or r.get("branch") or "100ft"
                 leads.append({
                     "key": f"EVENT:{sid}",
                     "tab": "EVENT",
@@ -1471,6 +1532,7 @@ def counseller_website_leads():
                     "name": r.get("name") or "",
                     "email": r.get("email") or "",
                     "phone": r.get("phone") or "",
+                    "branch": branch_val,
                     "college": r.get("college") or "",
                     "topic": r.get("event_title") or "Event Registration",
                     "message": r.get("notes") or "",
@@ -1491,6 +1553,7 @@ def counseller_website_leads():
     for wu in web_users:
         tr = track_map.get(("WEBSITE_SIGNUP", wu.id))
         raw_st = tr.status if tr else "NEW"
+        branch_val = (getattr(tr, "branch", None) if tr else None) or getattr(wu, "branch", None) or "100ft"
         leads.append({
             "key": f"WEBSITE_SIGNUP:{wu.id}",
             "tab": "INTERNSHIP",
@@ -1501,9 +1564,10 @@ def counseller_website_leads():
             "name": wu.full_name or "",
             "email": wu.email or "",
             "phone": getattr(wu, "phone", None) or "",
+            "branch": branch_val,
             "college": "",
             "topic": "Website Portal Signup",
-            "message": f"Branch: {getattr(wu, 'branch', None) or '100ft'}",
+            "message": f"Branch: {branch_val}",
             "status": raw_st,
             "followup_date": tr.followup_date if tr else "",
             "notes": tr.notes if tr else "",
@@ -1526,7 +1590,10 @@ def counseller_website_leads():
     tab_filter = (request.args.get("tab") or "").strip().upper()
     src_filter = (request.args.get("source_type") or "").strip().upper()
     st_filter = (request.args.get("status") or "").strip().upper()
+    branch_filter = (request.args.get("branch") or "").strip()
     search_q = (request.args.get("search") or "").strip().lower()
+    start_d = _parse_iso_date(request.args.get("start_date", ""))
+    end_d = _parse_iso_date(request.args.get("end_date", ""))
 
     scoped = leads
     if tab_filter and tab_filter != "ALL":
@@ -1546,6 +1613,28 @@ def counseller_website_leads():
     filtered = scoped
     if st_filter:
         filtered = [l for l in filtered if l["status"] == st_filter]
+    if branch_filter:
+        bf_low = branch_filter.lower()
+        filtered = [
+            l for l in filtered
+            if (l.get("branch") or "100ft").strip().lower() == bf_low
+        ]
+    if start_d and end_d:
+        low_d, high_d = (start_d, end_d) if start_d <= end_d else (end_d, start_d)
+        filtered = [
+            l for l in filtered
+            if (ld := _lead_date_iso(l.get("created_at"))) is not None and low_d <= ld <= high_d
+        ]
+    elif start_d:
+        filtered = [
+            l for l in filtered
+            if _lead_date_iso(l.get("created_at")) == start_d
+        ]
+    elif end_d:
+        filtered = [
+            l for l in filtered
+            if _lead_date_iso(l.get("created_at")) == end_d or _lead_date_iso(l.get("followup_date")) == end_d
+        ]
     if search_q:
         filtered = [
             l for l in filtered
@@ -1554,17 +1643,24 @@ def counseller_website_leads():
             or search_q in (l["phone"] or "").lower()
             or search_q in (l["topic"] or "").lower()
             or search_q in (l["reference_no"] or "").lower()
+            or search_q in (l.get("notes") or "").lower()
+            or search_q in (l.get("branch") or "").lower()
         ]
 
     filtered.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
 
-    return jsonify({
+    payload = {
         "is_admin": is_admin,
         "tab_counts": tab_counts,
         "counts": counts,
         "count": len(filtered),
         "results": filtered,
-    })
+    }
+    if is_admin:
+        payload["branch_analytics"] = _compute_branch_lead_analytics(filtered)
+        payload["overall_branch_analytics"] = _compute_branch_lead_analytics(leads)
+
+    return jsonify(payload)
 
 
 @cert_admin_bp.route("/api/counseller/leads/<source_type>/<int:source_id>/", methods=["PUT", "PATCH"])
@@ -1608,9 +1704,20 @@ def counseller_update_website_lead(source_type, source_id):
         followup_date = None
 
     tr = WebsiteLeadTracking.query.filter_by(source_type=src, source_id=source_id).first()
+    if not tr and src == "CLIENT_ENQUIRY":
+        tr = WebsiteLeadTracking.query.filter_by(source_type="CONTACT", source_id=source_id).first()
+        if tr:
+            tr.source_type = "CLIENT_ENQUIRY"
     if not tr:
         tr = WebsiteLeadTracking(source_type=src, source_id=source_id)
         db.session.add(tr)
+
+    req_branch = (data.get("branch") or "").strip()
+    if req_branch:
+        tr.branch = req_branch
+    elif not getattr(tr, "branch", None):
+        user_branch = (getattr(g.current_user, "branch", None) or "").strip()
+        tr.branch = user_branch if (user_branch and user_branch.upper() != "ALL") else "100ft"
 
     tr.status = norm_status
     tr.followup_date = followup_date
@@ -1656,6 +1763,7 @@ def counseller_update_website_lead(source_type, source_id):
             "source_type": src,
             "source_id": source_id,
             "status": tr.status,
+            "branch": getattr(tr, "branch", None) or "100ft",
             "followup_date": tr.followup_date or "",
             "notes": tr.notes or "",
             "updated_by": tr.updated_by or "",

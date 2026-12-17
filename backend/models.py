@@ -170,6 +170,7 @@ class WebsiteLeadTracking(db.Model):
     source_type = db.Column(db.String(30), nullable=False, index=True)
     source_id = db.Column(db.Integer, nullable=False, index=True)
     status = db.Column(db.String(30), default="NEW", nullable=False)
+    branch = db.Column(db.String(50), nullable=True, default="100ft")
     followup_date = db.Column(db.String(20), nullable=True)
     notes = db.Column(db.Text, nullable=True)
     updated_by = db.Column(db.String(120), nullable=True)

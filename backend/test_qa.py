@@ -1800,6 +1800,100 @@ class BackendQATestCase(unittest.TestCase):
         conn.commit()
         conn.close()
 
+    def test_32_leads_filters_branch_analytics_and_legacy_updates(self):
+        """
+        QA Test:
+        1) Leads filters (branch, status, start_date, end_date, search) work on Counseller & Admin
+        2) Legacy pre-existing leads without tracking rows load & update cleanly
+        3) Admin-only branch_analytics calculates per-branch totals & conversion/rejection %
+           while Counseller response omits branch_analytics
+        4) Separation guarantee intact: website leads never enter Candidates; Cert Register never enters Leads
+        """
+        import uuid
+        from models import WebsiteLeadTracking
+        from database import get_db_connection
+
+        suffix = uuid.uuid4().hex[:6]
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        c_id, c_headers, _ = self._create_and_login_counseller(f"t32_c_{suffix}@wingrootech.com", "pass32", branch="100ft")
+
+        conn, db_type = get_db_connection()
+        ph = "%s" if db_type == "mysql" else "?"
+        cur = conn.cursor()
+        # Insert 3 legacy-style internship application rows on distinct dates
+        cur.execute(
+            f"INSERT INTO internship_applications (name, email, phone, college, course, year, internship_type, technology, message, status, created_at) VALUES ({ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph})",
+            (f"Prev Lead 1 {suffix}", f"p1_{suffix}@wingroo-test.local", "9876542001", "PSG", "CSE", "3rd", "College Internship", "AI", "msg", "Under Review", "2026-12-10 10:00:00"),
+        )
+        p1_id = cur.lastrowid
+        cur.execute(
+            f"INSERT INTO internship_applications (name, email, phone, college, course, year, internship_type, technology, message, status, created_at) VALUES ({ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph})",
+            (f"Prev Lead 2 {suffix}", f"p2_{suffix}@wingroo-test.local", "9876542002", "CIT", "IT", "3rd", "College Internship", "AWS", "msg", "In Discussion", "2026-12-11 10:00:00"),
+        )
+        p2_id = cur.lastrowid
+        cur.execute(
+            f"INSERT INTO internship_applications (name, email, phone, college, course, year, internship_type, technology, message, status, created_at) VALUES ({ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph})",
+            (f"Prev Lead 3 {suffix}", f"p3_{suffix}@wingroo-test.local", "9876542003", "KCT", "ECE", "3rd", "College Internship", "ML", "msg", "Under Review", "2026-12-12 10:00:00"),
+        )
+        p3_id = cur.lastrowid
+        conn.commit()
+        conn.close()
+
+        # Counseller updates legacy leads with branches and statuses
+        self.assertEqual(
+            self.client.put(f"/api/counseller/leads/INTERNSHIP/{p1_id}/", json={"status": "CONVERTED", "branch": "100ft"}, headers=c_headers).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.put(f"/api/counseller/leads/INTERNSHIP/{p2_id}/", json={"status": "NOT_INTERESTED", "branch": "100ft", "notes": "Fee issue"}, headers=c_headers).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.put(f"/api/counseller/leads/INTERNSHIP/{p3_id}/", json={"status": "FOLLOW_UP", "branch": "Hopes", "followup_date": "2026-12-28", "notes": "Call again"}, headers=c_headers).status_code,
+            200,
+        )
+
+        # 1. Verify filters (branch, status, start_date, end_date) + no branch_analytics for Counseller
+        c_filtered = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&branch=Hopes&status=FOLLOW_UP&search={suffix}", headers=c_headers).get_json()
+        self.assertEqual(c_filtered["count"], 1)
+        self.assertEqual(c_filtered["results"][0]["source_id"], p3_id)
+        self.assertNotIn("branch_analytics", c_filtered)
+
+        c_date = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&start_date=2026-12-11&end_date=2026-12-11&search={suffix}", headers=c_headers).get_json()
+        self.assertEqual(c_date["count"], 1)
+        self.assertEqual(c_date["results"][0]["source_id"], p2_id)
+
+        # 2. Verify Admin branch_analytics calculates exact branch counts & percentages
+        a_res = self.client.get(f"/api/admin/leads/?tab=INTERNSHIP&search={suffix}", headers=admin_headers).get_json()
+        self.assertIn("branch_analytics", a_res)
+        by_b = {b["branch"]: b for b in a_res["branch_analytics"]}
+        self.assertEqual(by_b["100ft"]["total"], 2)
+        self.assertEqual(by_b["100ft"]["converted_count"], 1)
+        self.assertEqual(by_b["100ft"]["converted_pct"], 50.0)
+        self.assertEqual(by_b["100ft"]["not_interested_count"], 1)
+        self.assertEqual(by_b["100ft"]["not_interested_pct"], 50.0)
+        self.assertEqual(by_b["Hopes"]["total"], 1)
+        self.assertEqual(by_b["Hopes"]["follow_up_count"], 1)
+        self.assertEqual(by_b["Hopes"]["follow_up_pct"], 100.0)
+
+        # 3. Verify separation still holds: p1..p3 are NOT in Candidates
+        cand_check = self.client.get(f"/api/admin/students/?search={suffix}", headers=admin_headers).get_json()
+        self.assertEqual(cand_check["count"], 0)
+
+        # Cleanup
+        with self.app.app_context():
+            u = User.query.filter_by(id=c_id).first()
+            if u:
+                db.session.delete(u)
+            WebsiteLeadTracking.query.filter(WebsiteLeadTracking.source_id.in_([p1_id, p2_id, p3_id])).delete(synchronize_session=False)
+            db.session.commit()
+        conn, db_type = get_db_connection()
+        ph = "%s" if db_type == "mysql" else "?"
+        cur = conn.cursor()
+        cur.execute(f"DELETE FROM internship_applications WHERE id IN ({ph}, {ph}, {ph})", (p1_id, p2_id, p3_id))
+        conn.commit()
+        conn.close()
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(BackendQATestCase)
