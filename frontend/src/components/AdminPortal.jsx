@@ -1,39 +1,28 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  ShieldCheck, 
-  X, 
-  RefreshCw, 
-  Mail, 
-  Phone, 
-  GraduationCap, 
-  MessageSquare, 
-  Trash2, 
-  ExternalLink, 
-  Search, 
-  Download, 
-  Eye, 
-  Lock, 
-  CheckCircle, 
-  Database, 
-  PlusCircle, 
-  FolderGit2, 
-  CalendarCheck, 
-  Globe, 
-  Upload, 
-  Image as ImageIcon, 
+import {
+  ShieldCheck,
+  X,
+  RefreshCw,
+  Mail,
+  GraduationCap,
+  Trash2,
+  ExternalLink,
+  Search,
+  Download,
+  Lock,
+  CheckCircle,
+  PlusCircle,
+  FolderGit2,
+  CalendarCheck,
+  Upload,
+  Image as ImageIcon,
   Video,
-  User,
-  Award,
-  Check,
-  AlertTriangle,
-  FileCheck,
-  Clock,
   Sparkles,
   AlertCircle,
   LogIn,
   LogOut,
   KeyRound,
-  Pencil
+  Images
 } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
 import './AdminPortal.css';
@@ -71,55 +60,23 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
   const [forgotMsg, setForgotMsg] = useState('');
   const [forgotErr, setForgotErr] = useState('');
   const [forgotLoading, setForgotLoading] = useState(false);
-  
-  const [activeTab, setActiveTab] = useState('contacts'); // 'contacts' | 'internships' | 'event_registrations' | 'projects' | 'events'
-  const [stats, setStats] = useState({ 
-    total_contacts: 0, 
-    total_internships: 0, 
-    total_projects: 0, 
-    total_events: 0, 
-    total_event_registrations: 0,
-    total_submissions: 0 
-  });
-  const [contacts, setContacts] = useState([]);
-  const [internships, setInternships] = useState([]);
-  const [eventRegistrations, setEventRegistrations] = useState([]);
+
+  const [activeTab, setActiveTab] = useState('photos'); // 'photos' | 'college_internships' | 'projects' | 'events'
   const [projects, setProjects] = useState([]);
   const [events, setEvents] = useState([]);
-  const [studentsList, setStudentsList] = useState([]);
-  const [certificatesList, setCertificatesList] = useState([]);
-  const [certPreviewBlobUrl, setCertPreviewBlobUrl] = useState(null);
-  const [studentDocModal, setStudentDocModal] = useState(null);
-  const [endDateModal, setEndDateModal] = useState(null);
-  const [newEndDate, setNewEndDate] = useState('');
-  const [editStudentModal, setEditStudentModal] = useState(null);
-  const [editStudentForm, setEditStudentForm] = useState({});
-  const [editStudentLoading, setEditStudentLoading] = useState(false);
-  const [editCertModal, setEditCertModal] = useState(null);
-  const [editCertForm, setEditCertForm] = useState({});
-  const [editCertLoading, setEditCertLoading] = useState(false);
-  const [certActionLoading, setCertActionLoading] = useState(false);
+  const [collegeInternships, setCollegeInternships] = useState([]);
+  const [photos, setPhotos] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  
-  // Selected detail item for full popup
-  const [selectedItem, setSelectedItem] = useState(null);
-  const [selectedType, setSelectedType] = useState(''); // 'contact' | 'internship'
 
-  // Helper to auto-format Google Drive links into high-res direct web links
-  const formatMediaUrl = (url, mediaType = 'image') => {
-    if (!url) return '';
-    const trimmed = url.trim();
-    const driveMatch = trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) || trimmed.match(/id=([a-zA-Z0-9_-]+)/);
-    if (driveMatch && driveMatch[1]) {
-      const fileId = driveMatch[1];
-      if (mediaType === 'video') {
-        return `https://drive.google.com/uc?export=download&id=${fileId}`;
-      }
-      return `https://drive.google.com/thumbnail?id=${fileId}&sz=w1600`;
-    }
-    return trimmed;
-  };
+  // Photo Gallery form state (supports single or multiple uploaded images)
+  const [newPhotoTitle, setNewPhotoTitle] = useState('');
+  const [newPhotoCaption, setNewPhotoCaption] = useState('');
+  const [newPhotoUrlInput, setNewPhotoUrlInput] = useState('');
+  const [pendingPhotos, setPendingPhotos] = useState([]); // [{ url, title, caption }]
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [photoPosting, setPhotoPosting] = useState(false);
+  const [photoSuccessMsg, setPhotoSuccessMsg] = useState('');
 
   // Form states for creating new project
   const [newProject, setNewProject] = useState({
@@ -154,7 +111,6 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
   const [eventSuccessMsg, setEventSuccessMsg] = useState('');
 
   // Form states for creating new college internship posting
-  const [collegeInternships, setCollegeInternships] = useState([]);
   const [newCollegeInternship, setNewCollegeInternship] = useState({
     title: '',
     domain: 'Full Stack Development',
@@ -173,6 +129,73 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
   const [collegeInternshipUploading, setCollegeInternshipUploading] = useState(false);
   const [collegeInternshipSuccessMsg, setCollegeInternshipSuccessMsg] = useState('');
 
+  // Helper to auto-format Google Drive links into high-res direct web links
+  const formatMediaUrl = (url, mediaType = 'image') => {
+    if (!url) return '';
+    const trimmed = url.trim();
+    const driveMatch = trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]+)/) || trimmed.match(/id=([a-zA-Z0-9_-]+)/);
+    if (driveMatch && driveMatch[1]) {
+      const fileId = driveMatch[1];
+      if (mediaType === 'video') {
+        return `https://drive.google.com/uc?export=download&id=${fileId}`;
+      }
+      return `https://drive.google.com/thumbnail?id=${fileId}&sz=w1600`;
+    }
+    return trimmed;
+  };
+
+  const notifyWebsiteRefresh = () => {
+    window.dispatchEvent(new CustomEvent('wingroo_data_changed'));
+    if (typeof onDataChanged === 'function') onDataChanged();
+  };
+
+  const uploadMediaFile = async (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch(`${API_BASE}/api/upload`, {
+      method: 'POST',
+      body: formData
+    });
+    const data = await res.json();
+    if (!data.success) {
+      throw new Error(data.message || 'File upload failed');
+    }
+    return data;
+  };
+
+  const loadAllData = async () => {
+    setLoading(true);
+    try {
+      const [photoRes, ciRes, projRes, evRes] = await Promise.all([
+        fetch(`${API_BASE}/api/gallery-photos`),
+        fetch(`${API_BASE}/api/college-internships`),
+        fetch(`${API_BASE}/api/projects`),
+        fetch(`${API_BASE}/api/events`)
+      ]);
+
+      if (photoRes.ok) {
+        const photoData = await photoRes.json();
+        if (photoData.success) setPhotos(photoData.photos || []);
+      }
+      if (ciRes.ok) {
+        const ciData = await ciRes.json();
+        if (ciData.success) setCollegeInternships(ciData.internships || []);
+      }
+      if (projRes.ok) {
+        const projData = await projRes.json();
+        if (projData.success) setProjects(projData.projects || []);
+      }
+      if (evRes.ok) {
+        const evData = await evRes.json();
+        if (evData.success) setEvents(evData.events || []);
+      }
+    } catch (err) {
+      console.error('Error loading admin data:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (isOpen && isAuthenticated) {
       loadAllData();
@@ -190,6 +213,36 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
       return;
     }
 
+    const completeLogin = (userObj, tokens = null) => {
+      setIsAuthenticated(true);
+      setAdminUser(userObj);
+      sessionStorage.setItem('wingroo_admin_auth', 'true');
+      localStorage.setItem('wingroo_admin_auth', 'true');
+      sessionStorage.setItem('wingroo_admin_user', JSON.stringify(userObj));
+      localStorage.setItem('wingroo_admin_user', JSON.stringify(userObj));
+      const tokenObj = tokens || { access: 'wingroo-admin-session-token', refresh: 'wingroo-admin-session-token' };
+      sessionStorage.setItem('tokens', JSON.stringify(tokenObj));
+      localStorage.setItem('tokens', JSON.stringify(tokenObj));
+      if (tokens?.access) {
+        sessionStorage.setItem('wingroo_token', tokens.access);
+        localStorage.setItem('wingroo_token', tokens.access);
+      }
+      window.dispatchEvent(new CustomEvent('wingroo_admin_logged_in', { detail: userObj }));
+      window.dispatchEvent(new Event('wingroo_auth_state_changed'));
+      setAuthError('');
+      loadAllData();
+    };
+
+    const matchesLocalAdminFallback = () => {
+      const adminEmails = ['admin@wingroo.com', 'admin', 'administrator'];
+      const allowedAdminPwds = [
+        'admin', 'admin123', 'admin@123', 'admin@12345', 'admin@1234',
+        'wingroo', 'wingroo2026', 'wingroo123', 'wingrootech', 'wingroo@123',
+        'admin2026', 'adminpass', 'admin1234', 'password', '12345678', 'admin@admin'
+      ];
+      return adminEmails.includes(email.toLowerCase()) && allowedAdminPwds.includes(password.trim().toLowerCase());
+    };
+
     setLoginLoading(true);
     try {
       const res = await fetch(`${API_BASE}/api/auth/login/`, {
@@ -200,81 +253,20 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
       const data = await res.json();
 
       if (res.ok && data.user) {
-        setIsAuthenticated(true);
-        setAdminUser(data.user);
-        sessionStorage.setItem('wingroo_admin_auth', 'true');
-        localStorage.setItem('wingroo_admin_auth', 'true');
-        sessionStorage.setItem('wingroo_admin_user', JSON.stringify(data.user));
-        localStorage.setItem('wingroo_admin_user', JSON.stringify(data.user));
-        if (data.access && data.refresh) {
-          const tokenObj = { access: data.access, refresh: data.refresh };
-          sessionStorage.setItem('tokens', JSON.stringify(tokenObj));
-          localStorage.setItem('tokens', JSON.stringify(tokenObj));
-          sessionStorage.setItem('wingroo_token', data.access);
-          localStorage.setItem('wingroo_token', data.access);
-        }
-        window.dispatchEvent(new CustomEvent('wingroo_admin_logged_in', { detail: data.user }));
-        window.dispatchEvent(new Event('wingroo_auth_state_changed'));
-        setAuthError('');
-        loadAllData();
+        const tokens = data.access && data.refresh ? { access: data.access, refresh: data.refresh } : null;
+        completeLogin(data.user, tokens);
         return;
       }
 
-      // Offline / fallback check for admin credentials
-      const adminEmails = ['admin@wingroo.com', 'admin', 'administrator'];
-      const allowedAdminPwds = [
-        'admin', 'admin123', 'admin@123', 'admin@12345', 'admin@1234',
-        'wingroo', 'wingroo2026', 'wingroo123', 'wingrootech', 'wingroo@123',
-        'admin2026', 'adminpass', 'admin1234', 'password', '12345678', 'admin@admin'
-      ];
-      if (
-        adminEmails.includes(email.toLowerCase()) &&
-        allowedAdminPwds.includes(password.trim().toLowerCase())
-      ) {
-        const fallbackUser = { id: 1, full_name: 'Wingroo Administrator', email: 'admin@wingroo.com', role: 'ADMIN' };
-        setIsAuthenticated(true);
-        setAdminUser(fallbackUser);
-        sessionStorage.setItem('wingroo_admin_auth', 'true');
-        localStorage.setItem('wingroo_admin_auth', 'true');
-        sessionStorage.setItem('wingroo_admin_user', JSON.stringify(fallbackUser));
-        localStorage.setItem('wingroo_admin_user', JSON.stringify(fallbackUser));
-        const tokenObj = { access: 'wingroo-admin-session-token', refresh: 'wingroo-admin-session-token' };
-        sessionStorage.setItem('tokens', JSON.stringify(tokenObj));
-        localStorage.setItem('tokens', JSON.stringify(tokenObj));
-        window.dispatchEvent(new CustomEvent('wingroo_admin_logged_in', { detail: fallbackUser }));
-        window.dispatchEvent(new Event('wingroo_auth_state_changed'));
-        setAuthError('');
-        loadAllData();
+      if (matchesLocalAdminFallback()) {
+        completeLogin({ id: 1, full_name: 'Wingroo Administrator', email: 'admin@wingroo.com', role: 'ADMIN' });
         return;
       }
 
       setAuthError(data.detail || 'Invalid administrator email or password. Please try again.');
     } catch {
-      // Local check fallback
-      const adminEmails = ['admin@wingroo.com', 'admin', 'administrator'];
-      const allowedAdminPwds = [
-        'admin', 'admin123', 'admin@123', 'admin@12345', 'admin@1234',
-        'wingroo', 'wingroo2026', 'wingroo123', 'wingrootech', 'wingroo@123',
-        'admin2026', 'adminpass', 'admin1234', 'password', '12345678', 'admin@admin'
-      ];
-      if (
-        adminEmails.includes(email.toLowerCase()) &&
-        allowedAdminPwds.includes(password.trim().toLowerCase())
-      ) {
-        const fallbackUser = { id: 1, full_name: 'Wingroo Administrator', email: 'admin@wingroo.com', role: 'ADMIN' };
-        setIsAuthenticated(true);
-        setAdminUser(fallbackUser);
-        sessionStorage.setItem('wingroo_admin_auth', 'true');
-        localStorage.setItem('wingroo_admin_auth', 'true');
-        sessionStorage.setItem('wingroo_admin_user', JSON.stringify(fallbackUser));
-        localStorage.setItem('wingroo_admin_user', JSON.stringify(fallbackUser));
-        const tokenObj = { access: 'wingroo-admin-session-token', refresh: 'wingroo-admin-session-token' };
-        sessionStorage.setItem('tokens', JSON.stringify(tokenObj));
-        localStorage.setItem('tokens', JSON.stringify(tokenObj));
-        window.dispatchEvent(new CustomEvent('wingroo_admin_logged_in', { detail: fallbackUser }));
-        window.dispatchEvent(new Event('wingroo_auth_state_changed'));
-        setAuthError('');
-        loadAllData();
+      if (matchesLocalAdminFallback()) {
+        completeLogin({ id: 1, full_name: 'Wingroo Administrator', email: 'admin@wingroo.com', role: 'ADMIN' });
       } else {
         setAuthError('Unable to connect to authentication server. Please check your connection.');
       }
@@ -375,404 +367,112 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
     setLoginForm(prev => ({ ...prev, password: '' }));
   };
 
-  const loadAllData = async () => {
-    setLoading(true);
+  // --- GALLERY PHOTO UPLOAD / PUBLISH / DELETE ---
+  const handleGalleryFileUpload = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+
+    setPhotoUploading(true);
     try {
-      // 1. Overview stats
-      const statsRes = await fetch(`${API_BASE}/api/admin/overview`);
-      if (statsRes.ok) {
-        const statsData = await statsRes.json();
-        if (statsData.success) {
-          setStats(statsData.stats);
-        }
-      }
-
-      // 2. Contacts
-      const contactsRes = await fetch(`${API_BASE}/api/admin/contacts`);
-      if (contactsRes.ok) {
-        const contactsData = await contactsRes.json();
-        if (contactsData.success) {
-          setContacts(contactsData.contacts || []);
-        }
-      }
-
-      // 3. Internships
-      const internsRes = await fetch(`${API_BASE}/api/admin/internships`);
-      if (internsRes.ok) {
-        const internsData = await internsRes.json();
-        if (internsData.success) {
-          setInternships(internsData.internships || []);
-        }
-      }
-
-      // 3b. Event Registrations
-      const evRegRes = await fetch(`${API_BASE}/api/admin/event-registrations`);
-      if (evRegRes.ok) {
-        const evRegData = await evRegRes.json();
-        if (evRegData.success) {
-          setEventRegistrations(evRegData.registrations || []);
-        }
-      }
-
-      // 4. Projects
-      const projRes = await fetch(`${API_BASE}/api/projects`);
-      if (projRes.ok) {
-        const projData = await projRes.json();
-        if (projData.success) {
-          setProjects(projData.projects || []);
-        }
-      }
-
-      // 5. Events
-      const evRes = await fetch(`${API_BASE}/api/events`);
-      if (evRes.ok) {
-        const evData = await evRes.json();
-        if (evData.success) {
-          setEvents(evData.events || []);
-        }
-      }
-
-      // 6. College Internships (Postings created by Admin)
-      const ciRes = await fetch(`${API_BASE}/api/college-internships`);
-      if (ciRes.ok) {
-        const ciData = await ciRes.json();
-        if (ciData.success) {
-          setCollegeInternships(ciData.internships || []);
-        }
-      }
-
-      // 7. Registered Certificate Students
-      try {
-        const studentsRes = await fetch(`${API_BASE}/api/admin/students/`, {
-          headers: { 'Authorization': 'Bearer wingroo-admin-session-token' }
+      const uploaded = [];
+      for (const file of files) {
+        const data = await uploadMediaFile(file);
+        uploaded.push({
+          url: data.url,
+          originalName: data.original_name || file.name
         });
-        if (studentsRes.ok) {
-          const studentsData = await studentsRes.json();
-          setStudentsList(studentsData.results || []);
-        }
-      } catch (stErr) {
-        console.warn('Error loading students:', stErr);
       }
-
-      // 8. Issued Certificates
-      try {
-        const certsRes = await fetch(`${API_BASE}/api/admin/certificates/`, {
-          headers: { 'Authorization': 'Bearer wingroo-admin-session-token' }
-        });
-        if (certsRes.ok) {
-          const certsData = await certsRes.json();
-          setCertificatesList(certsData.results || []);
-        }
-      } catch (ctErr) {
-        console.warn('Error loading certificates:', ctErr);
-      }
+      setPendingPhotos(prev => [...prev, ...uploaded]);
     } catch (err) {
-      console.error('Error loading admin data:', err);
+      alert('Error uploading photo(s): ' + err.message);
     } finally {
-      setLoading(false);
+      setPhotoUploading(false);
+      e.target.value = '';
     }
   };
 
-  // --- CERTIFICATE ACTIONS ---
-  const handleUpdateStudentStatus = async (internshipId, newStatus) => {
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/internships/${internshipId}/status/`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer wingroo-admin-session-token'
-        },
-        body: JSON.stringify({ status: newStatus })
-      });
-      if (res.ok) {
-        alert(`Internship status updated to ${newStatus}`);
-        loadAllData();
-      } else {
-        const err = await res.json().catch(() => ({}));
-        alert(err.detail || 'Failed to update status');
-      }
-    } catch (err) {
-      alert('Error updating status: ' + err.message);
-    }
+  const handleAddPhotoUrl = () => {
+    const formatted = formatMediaUrl(newPhotoUrlInput, 'image');
+    if (!formatted) return;
+    setPendingPhotos(prev => [...prev, { url: formatted, originalName: 'External URL' }]);
+    setNewPhotoUrlInput('');
   };
 
-  const handleSaveEndDate = async (internshipId, endDate) => {
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/internships/${internshipId}/end-date/`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer wingroo-admin-session-token'
-        },
-        body: JSON.stringify({ end_date: endDate })
-      });
-      if (res.ok) {
-        alert('End date updated successfully!');
-        setEndDateModal(null);
-        loadAllData();
-      } else {
-        const err = await res.json().catch(() => ({}));
-        alert(err.end_date || err.detail || 'Failed to set end date');
-      }
-    } catch (err) {
-      alert('Error setting end date: ' + err.message);
-    }
-  };
-
-  const handlePreviewCertificate = async (internshipId) => {
-    setCertActionLoading(true);
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/certificates/preview/${internshipId}/`, {
-        headers: { 'Authorization': 'Bearer wingroo-admin-session-token' }
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || 'Failed to generate preview PDF.');
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      window.open(url, '_blank', 'noopener,noreferrer');
-      setCertPreviewBlobUrl(null);
-    } catch (err) {
-      alert('Preview Error: ' + err.message);
-    } finally {
-      setCertActionLoading(false);
-    }
-  };
-
-  const handleGenerateCertificate = async (internshipId, studentName) => {
-    if (!window.confirm(`Generate and issue official Wingroo Certificate for "${studentName}"? This creates a sequential ID and ReportLab PDF with verification QR code.`)) {
-      return;
-    }
-    setCertActionLoading(true);
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/certificates/generate/${internshipId}/`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer wingroo-admin-session-token'
-        }
-      });
-      const data = await res.json();
-      if (res.ok) {
-        alert(`Certificate ${data.certificate_id} generated and issued successfully!`);
-        loadAllData();
-        if (typeof onDataChanged === 'function') onDataChanged();
-      } else {
-        alert(data.detail || 'Certificate generation failed.');
-      }
-    } catch (err) {
-      alert('Error generating certificate: ' + err.message);
-    } finally {
-      setCertActionLoading(false);
-    }
-  };
-
-  const handleRevokeCertificate = async (certId, certSerial) => {
-    if (!window.confirm(`Are you sure you want to REVOKE certificate "${certSerial}"? This will immediately invalidate public verification.`)) {
-      return;
-    }
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/certificates/${certId}/revoke/`, {
-        method: 'PATCH',
-        headers: { 'Authorization': 'Bearer wingroo-admin-session-token' }
-      });
-      if (res.ok) {
-        alert(`Certificate ${certSerial} has been revoked.`);
-        loadAllData();
-      } else {
-        const err = await res.json().catch(() => ({}));
-        alert(err.detail || 'Failed to revoke certificate.');
-      }
-    } catch (err) {
-      alert('Error revoking certificate: ' + err.message);
-    }
-  };
-
-  const handleDownloadIssuedPdf = async (certId, certSerial, studentName) => {
-    try {
-      const res = await fetch(`${API_BASE}/api/certificates/${certId}/download/`, {
-        headers: { 'Authorization': 'Bearer wingroo-admin-session-token' }
-      });
-      if (!res.ok) throw new Error('Download failed');
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const rawName = studentName || "";
-      const safeName = rawName.replace(/[^a-zA-Z0-9]+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "");
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = safeName ? `Wingroo-Certificate-${safeName}.pdf` : `Wingroo-Certificate-${certSerial}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
-    } catch (err) {
-      alert('Download error: ' + err.message);
-    }
-  };
-
-  // --- CANDIDATE EDIT & DELETE HANDLERS ---
-  const handleOpenEditStudent = (st) => {
-    setEditStudentModal(st);
-    setEditStudentForm({
-      full_name: st.full_name || '',
-      email: st.email || '',
-      mobile_number: st.mobile_number || '',
-      candidate_type: st.candidate_type || 'COLLEGE_INTERN',
-      college_name: st.college_name || '',
-      department: st.department || '',
-      course: st.course || '',
-      register_number: st.register_number || '',
-      project_name: st.project_name || '',
-      status: st.status || 'REGISTERED',
-      start_date: st.start_date ? st.start_date.slice(0, 10) : '',
-      end_date: st.end_date ? st.end_date.slice(0, 10) : ''
-    });
-  };
-
-  const handleSaveEditStudent = async (e) => {
+  const handlePublishPhotos = async (e) => {
     e.preventDefault();
-    if (!editStudentModal) return;
-    setEditStudentLoading(true);
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/students/${editStudentModal.id}/`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer wingroo-admin-session-token'
-        },
-        body: JSON.stringify(editStudentForm)
-      });
-      if (res.ok) {
-        alert(`Candidate #${editStudentModal.id} (${editStudentForm.full_name}) updated successfully!`);
-        setEditStudentModal(null);
-        loadAllData();
-        if (typeof onDataChanged === 'function') onDataChanged();
-      } else {
-        const err = await res.json().catch(() => ({}));
-        alert(err.detail || 'Failed to update candidate record');
-      }
-    } catch (err) {
-      alert('Error updating candidate: ' + err.message);
-    } finally {
-      setEditStudentLoading(false);
-    }
-  };
+    const typedUrl = formatMediaUrl(newPhotoUrlInput, 'image');
+    const queued = typedUrl
+      ? [...pendingPhotos, { url: typedUrl, originalName: 'External URL' }]
+      : [...pendingPhotos];
 
-  const handleDeleteStudent = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to completely DELETE candidate account "${name}" (ID #${id})?\n\nThis will remove their profile, internship, and any generated certificates permanently.`)) {
+    if (!queued.length) {
+      alert('Please select/upload at least one photo or paste an image URL.');
       return;
     }
+
+    setPhotoPosting(true);
+    setPhotoSuccessMsg('');
     try {
-      const res = await fetch(`${API_BASE}/api/admin/students/${id}/`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': 'Bearer wingroo-admin-session-token'
-        }
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        alert(`Candidate "${name}" (ID #${id}) was successfully deleted.`);
-        setStudentsList(prev => prev.filter(s => s.id !== id));
-        loadAllData();
-        if (typeof onDataChanged === 'function') onDataChanged();
-      } else {
-        alert(data.detail || 'Failed to delete candidate.');
-      }
-    } catch (err) {
-      alert('Error deleting candidate: ' + err.message);
-    }
-  };
+      const payloadPhotos = queued.map((item, idx) => ({
+        image_url: item.url,
+        title: newPhotoTitle.trim() || (queued.length === 1 ? '' : `Wingroo Showcase #${idx + 1}`),
+        caption: newPhotoCaption.trim()
+      }));
 
-  // --- CERTIFICATE EDIT & DELETE HANDLERS ---
-  const handleOpenEditCertificate = (cert) => {
-    setEditCertModal(cert);
-    setEditCertForm({
-      certificate_id: cert.certificate_id || '',
-      student_name: cert.student_name || '',
-      project_name: cert.project_name || '',
-      issue_date: cert.issue_date ? cert.issue_date.slice(0, 10) : '',
-      status: cert.status || 'VALID'
-    });
-  };
-
-  const handleSaveEditCertificate = async (e) => {
-    e.preventDefault();
-    if (!editCertModal) return;
-    setEditCertLoading(true);
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/certificates/${editCertModal.id}/`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer wingroo-admin-session-token'
-        },
-        body: JSON.stringify(editCertForm)
-      });
-      if (res.ok) {
-        alert(`Certificate "${editCertForm.certificate_id}" updated successfully!`);
-        setEditCertModal(null);
-        loadAllData();
-        if (typeof onDataChanged === 'function') onDataChanged();
-      } else {
-        const err = await res.json().catch(() => ({}));
-        alert(err.detail || 'Failed to update certificate');
-      }
-    } catch (err) {
-      alert('Error updating certificate: ' + err.message);
-    } finally {
-      setEditCertLoading(false);
-    }
-  };
-
-  const handleDeleteCertificate = async (id, certSerial) => {
-    if (!window.confirm(`Are you sure you want to completely DELETE certificate "${certSerial}" (ID #${id}) from the registry?\n\nThis will remove the verification record completely.`)) {
-      return;
-    }
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/certificates/${id}/`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': 'Bearer wingroo-admin-session-token'
-        }
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        alert(`Certificate "${certSerial}" was successfully deleted from the registry.`);
-        setCertificatesList(prev => prev.filter(c => c.id !== id));
-        loadAllData();
-        if (typeof onDataChanged === 'function') onDataChanged();
-      } else {
-        alert(data.detail || 'Failed to delete certificate.');
-      }
-    } catch (err) {
-      alert('Error deleting certificate: ' + err.message);
-    }
-  };
-
-  // --- FILE UPLOAD HANDLERS ---
-  const handleProjectFileUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const formData = new FormData();
-    formData.append('file', file);
-
-    setProjectUploading(true);
-    try {
-      const res = await fetch(`${API_BASE}/api/upload`, {
+      const res = await fetch(`${API_BASE}/api/gallery-photos`, {
         method: 'POST',
-        body: formData
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ photos: payloadPhotos })
       });
       const data = await res.json();
       if (data.success) {
-        if (data.media_type === 'video') {
-          setNewProject(prev => ({ ...prev, videoUrl: data.url, mediaType: 'video' }));
-        } else {
-          setNewProject(prev => ({ ...prev, image: data.url, mediaType: 'image' }));
-        }
+        setPhotoSuccessMsg(data.message || 'Photo(s) published to Main Website!');
+        setNewPhotoTitle('');
+        setNewPhotoCaption('');
+        setNewPhotoUrlInput('');
+        setPendingPhotos([]);
+        await loadAllData();
+        notifyWebsiteRefresh();
+        setTimeout(() => setPhotoSuccessMsg(''), 4000);
       } else {
-        alert(data.message || 'File upload failed');
+        alert(data.message || 'Error publishing photo(s).');
+      }
+    } catch (err) {
+      alert('Failed to connect to backend server: ' + err.message);
+    } finally {
+      setPhotoPosting(false);
+    }
+  };
+
+  const handleDeletePhoto = async (id, e) => {
+    e.stopPropagation();
+    if (!window.confirm(`Remove photo #${id} from the website gallery?`)) return;
+
+    try {
+      const res = await fetch(`${API_BASE}/api/gallery-photos/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.success) {
+        setPhotos(prev => prev.filter(item => item.id !== id));
+        notifyWebsiteRefresh();
+      } else {
+        alert(data.message || 'Failed to delete photo.');
+      }
+    } catch (err) {
+      alert('Failed to delete photo: ' + err.message);
+    }
+  };
+
+  // --- UPLOAD HANDLERS FOR PROJECTS, EVENTS, COLLEGE INTERNSHIPS ---
+  const handleProjectFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setProjectUploading(true);
+    try {
+      const data = await uploadMediaFile(file);
+      if (data.media_type === 'video') {
+        setNewProject(prev => ({ ...prev, videoUrl: data.url, mediaType: 'video' }));
+      } else {
+        setNewProject(prev => ({ ...prev, image: data.url, mediaType: 'image' }));
       }
     } catch (err) {
       alert('Error uploading file to server: ' + err.message);
@@ -784,22 +484,10 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
   const handleEventPosterUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    const formData = new FormData();
-    formData.append('file', file);
-
     setEventUploading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/upload`, {
-        method: 'POST',
-        body: formData
-      });
-      const data = await res.json();
-      if (data.success) {
-        setNewEvent(prev => ({ ...prev, poster_url: data.url }));
-      } else {
-        alert(data.message || 'Poster upload failed');
-      }
+      const data = await uploadMediaFile(file);
+      setNewEvent(prev => ({ ...prev, poster_url: data.url }));
     } catch (err) {
       alert('Error uploading poster: ' + err.message);
     } finally {
@@ -810,22 +498,10 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
   const handleCollegeInternshipPosterUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    const formData = new FormData();
-    formData.append('file', file);
-
     setCollegeInternshipUploading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/upload`, {
-        method: 'POST',
-        body: formData
-      });
-      const data = await res.json();
-      if (data.success) {
-        setNewCollegeInternship(prev => ({ ...prev, poster_url: data.url }));
-      } else {
-        alert(data.message || 'Poster upload failed');
-      }
+      const data = await uploadMediaFile(file);
+      setNewCollegeInternship(prev => ({ ...prev, poster_url: data.url }));
     } catch (err) {
       alert('Error uploading poster: ' + err.message);
     } finally {
@@ -833,183 +509,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
     }
   };
 
-  // --- DELETE HANDLERS ---
-  const handleUpdateContactStatus = async (id, newStatus) => {
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/contacts/${id}/status`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setContacts(prev => prev.map(item => item.id === id ? { ...item, status: newStatus } : item));
-        window.dispatchEvent(new CustomEvent('wingroo_data_changed'));
-        if (typeof onDataChanged === 'function') onDataChanged();
-      } else {
-        alert(data.message || 'Failed to update contact status');
-      }
-    } catch (err) {
-      alert('Status update error: ' + err.message);
-    }
-  };
-
-  const handleDeleteContact = async (id, e) => {
-    e.stopPropagation();
-    if (!window.confirm(`Are you sure you want to delete inquiry #${id}?`)) return;
-
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/contacts/${id}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) {
-        setContacts(prev => prev.filter(c => c.id !== id));
-        setStats(prev => ({
-          ...prev, 
-          total_contacts: Math.max(0, prev.total_contacts - 1),
-          total_submissions: Math.max(0, prev.total_submissions - 1)
-        }));
-        if (selectedItem?.id === id) setSelectedItem(null);
-      }
-    } catch (err) {
-      alert('Failed to delete contact record.');
-    }
-  };
-
-  const handleDeleteInternship = async (id, e) => {
-    e.stopPropagation();
-    if (!window.confirm(`Are you sure you want to delete internship application #${id}?`)) return;
-
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/internships/${id}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) {
-        setInternships(prev => prev.filter(i => i.id !== id));
-        setStats(prev => ({
-          ...prev, 
-          total_internships: Math.max(0, prev.total_internships - 1),
-          total_submissions: Math.max(0, prev.total_submissions - 1)
-        }));
-        if (selectedItem?.id === id) setSelectedItem(null);
-      }
-    } catch (err) {
-      alert('Failed to delete internship record.');
-    }
-  };
-
-  const handleUpdateInternshipStatus = async (id, newStatus) => {
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/internships/${id}/status`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setInternships(prev => prev.map(item => item.id === id ? { ...item, status: newStatus } : item));
-        window.dispatchEvent(new CustomEvent('wingroo_data_changed'));
-        if (typeof onDataChanged === 'function') onDataChanged();
-      } else {
-        alert(data.message || 'Failed to update status');
-      }
-    } catch (err) {
-      alert('Status update error: ' + err.message);
-    }
-  };
-
-  const handleUpdateEventRegStatus = async (id, newStatus) => {
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/event-registrations/${id}/status`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setEventRegistrations(prev => prev.map(item => item.id === id ? { ...item, status: newStatus } : item));
-        window.dispatchEvent(new CustomEvent('wingroo_data_changed'));
-        if (typeof onDataChanged === 'function') onDataChanged();
-      } else {
-        alert(data.message || 'Failed to update status');
-      }
-    } catch (err) {
-      alert('Status update error: ' + err.message);
-    }
-  };
-
-  const handleDeleteEventReg = async (id, e) => {
-    e.stopPropagation();
-    if (!window.confirm(`Are you sure you want to delete event registration #${id}?`)) return;
-
-    try {
-      const res = await fetch(`${API_BASE}/api/admin/event-registrations/${id}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) {
-        setEventRegistrations(prev => prev.filter(r => r.id !== id));
-        setStats(prev => ({
-          ...prev, 
-          total_event_registrations: Math.max(0, (prev.total_event_registrations || 1) - 1),
-          total_submissions: Math.max(0, (prev.total_submissions || 1) - 1)
-        }));
-        window.dispatchEvent(new CustomEvent('wingroo_data_changed'));
-        if (typeof onDataChanged === 'function') onDataChanged();
-      } else {
-        alert(data.message || 'Failed to delete event registration.');
-      }
-    } catch (err) {
-      alert('Delete error: ' + err.message);
-    }
-  };
-
-
-  const handleDeleteProject = async (id, e) => {
-    e.stopPropagation();
-    if (!window.confirm(`Are you sure you want to delete project #${id}?`)) return;
-
-    try {
-      const res = await fetch(`${API_BASE}/api/projects/${id}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) {
-        setProjects(prev => prev.filter(p => p.id !== id));
-        setStats(prev => ({
-          ...prev, 
-          total_projects: Math.max(0, (prev.total_projects || 1) - 1)
-        }));
-        // Fire live update event so website updates instantly
-        window.dispatchEvent(new CustomEvent('wingroo_data_changed'));
-        if (typeof onDataChanged === 'function') onDataChanged();
-      } else {
-        alert(data.message || 'Failed to delete project.');
-      }
-    } catch (err) {
-      alert('Failed to delete project: ' + err.message);
-    }
-  };
-
-  const handleDeleteEvent = async (id, e) => {
-    e.stopPropagation();
-    if (!window.confirm(`Are you sure you want to delete event #${id}?`)) return;
-
-    try {
-      const res = await fetch(`${API_BASE}/api/events/${id}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) {
-        setEvents(prev => prev.filter(ev => ev.id !== id));
-        setStats(prev => ({
-          ...prev, 
-          total_events: Math.max(0, (prev.total_events || 1) - 1)
-        }));
-        // Fire live update event so website updates instantly
-        window.dispatchEvent(new CustomEvent('wingroo_data_changed'));
-        if (typeof onDataChanged === 'function') onDataChanged();
-      } else {
-        alert(data.message || 'Failed to delete event.');
-      }
-    } catch (err) {
-      alert('Failed to delete event: ' + err.message);
-    }
-  };
-
-  // --- POST NEW PROJECT ---
+  // --- POST / DELETE PROJECTS, EVENTS, COLLEGE INTERNSHIPS ---
   const handlePostProject = async (e) => {
     e.preventDefault();
     if (!newProject.title || !newProject.description) {
@@ -1047,8 +547,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
           description: ''
         });
         loadAllData();
-        window.dispatchEvent(new CustomEvent('wingroo_data_changed'));
-        if (typeof onDataChanged === 'function') onDataChanged();
+        notifyWebsiteRefresh();
         setTimeout(() => setProjectSuccessMsg(''), 4000);
       } else {
         alert(data.message || 'Error posting project.');
@@ -1060,7 +559,23 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
     }
   };
 
-  // --- POST NEW EVENT ---
+  const handleDeleteProject = async (id, e) => {
+    e.stopPropagation();
+    if (!window.confirm(`Are you sure you want to delete project #${id}?`)) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/projects/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.success) {
+        setProjects(prev => prev.filter(p => p.id !== id));
+        notifyWebsiteRefresh();
+      } else {
+        alert(data.message || 'Failed to delete project.');
+      }
+    } catch (err) {
+      alert('Failed to delete project: ' + err.message);
+    }
+  };
+
   const handlePostEvent = async (e) => {
     e.preventDefault();
     if (!newEvent.title || !newEvent.description) {
@@ -1089,8 +604,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
           description: ''
         });
         loadAllData();
-        window.dispatchEvent(new CustomEvent('wingroo_data_changed'));
-        if (typeof onDataChanged === 'function') onDataChanged();
+        notifyWebsiteRefresh();
         setTimeout(() => setEventSuccessMsg(''), 4000);
       } else {
         alert(data.message || 'Error posting event.');
@@ -1102,7 +616,23 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
     }
   };
 
-  // --- POST NEW COLLEGE INTERNSHIP ---
+  const handleDeleteEvent = async (id, e) => {
+    e.stopPropagation();
+    if (!window.confirm(`Are you sure you want to delete event #${id}?`)) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/events/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.success) {
+        setEvents(prev => prev.filter(ev => ev.id !== id));
+        notifyWebsiteRefresh();
+      } else {
+        alert(data.message || 'Failed to delete event.');
+      }
+    } catch (err) {
+      alert('Failed to delete event: ' + err.message);
+    }
+  };
+
   const handlePostCollegeInternship = async (e) => {
     e.preventDefault();
     if (!newCollegeInternship.title || !newCollegeInternship.description) {
@@ -1136,8 +666,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
           status: 'Active'
         });
         loadAllData();
-        window.dispatchEvent(new CustomEvent('wingroo_data_changed'));
-        if (typeof onDataChanged === 'function') onDataChanged();
+        notifyWebsiteRefresh();
         setTimeout(() => setCollegeInternshipSuccessMsg(''), 4000);
       } else {
         alert(data.message || 'Error posting college internship.');
@@ -1152,14 +681,12 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
   const handleDeleteCollegeInternship = async (id, e) => {
     e.stopPropagation();
     if (!window.confirm(`Are you sure you want to delete college internship #${id}?`)) return;
-
     try {
       const res = await fetch(`${API_BASE}/api/college-internships/${id}`, { method: 'DELETE' });
       const data = await res.json();
       if (data.success) {
         setCollegeInternships(prev => prev.filter(item => item.id !== id));
-        window.dispatchEvent(new CustomEvent('wingroo_data_changed'));
-        if (typeof onDataChanged === 'function') onDataChanged();
+        notifyWebsiteRefresh();
       } else {
         alert(data.message || 'Failed to delete college internship.');
       }
@@ -1171,66 +698,21 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
   const exportToCSV = () => {
     const esc = (val) => {
       if (val === null || val === undefined) return '""';
-      const str = String(val).replace(/"/g, '""');
-      return `"${str}"`;
+      return `"${String(val).replace(/"/g, '""')}"`;
     };
 
     let csvContent = '';
-    let defaultFilename = `wingroo_${activeTab}_export.csv`;
+    const defaultFilename = `wingroo_${activeTab}_export.csv`;
 
-    if (activeTab === 'contacts') {
-      csvContent += 'ID,Name,Email,Phone,Subject,Message,Date\n';
-      contacts.forEach(c => {
-        csvContent += [c.id, esc(c.name), esc(c.email), esc(c.phone), esc(c.subject), esc(c.message), esc(c.created_at)].join(',') + '\n';
-      });
-    } else if (activeTab === 'internships') {
-      csvContent += 'ID,Application No,Name,Email,Phone,College,Course,Year,Internship Type,Technology,Message,Resume URL,Portfolio URL,Status,Date\n';
-      internships.forEach(i => {
-        csvContent += [i.id, esc(i.application_no), esc(i.name), esc(i.email), esc(i.phone), esc(i.college), esc(i.course), esc(i.year), esc(i.internship_type), esc(i.technology), esc(i.message), esc(i.resume_url), esc(i.portfolio_url), esc(i.status || 'Under Review'), esc(i.created_at)].join(',') + '\n';
-      });
-    } else if (activeTab === 'students') {
-      csvContent += 'ID,Student Name,Email,Phone,Candidate Type,College,Department,Course,Register No,Project Name,Start Date,End Date,Status,Certificate ID,Issue Date\n';
-      studentsList.forEach(st => {
-        csvContent += [
-          st.id,
-          esc(st.full_name),
-          esc(st.email),
-          esc(st.mobile_number),
-          esc(st.candidate_type_display || st.candidate_type || 'Intern'),
-          esc(st.college_name),
-          esc(st.department),
-          esc(st.course),
-          esc(st.register_number),
-          esc(st.project_name),
-          esc(st.start_date),
-          esc(st.end_date || 'Ongoing'),
-          esc(st.status),
-          esc(st.certificate?.certificate_id || 'Not Issued'),
-          esc(st.certificate?.issue_date || '')
-        ].join(',') + '\n';
-      });
-    } else if (activeTab === 'certificates') {
-      csvContent += 'ID,Certificate ID,Student Name,Project Name,Issue Date,Status,Verification URL\n';
-      certificatesList.forEach(cert => {
-        csvContent += [
-          cert.id,
-          esc(cert.certificate_id),
-          esc(cert.student_name),
-          esc(cert.project_name),
-          esc(cert.issue_date),
-          esc(cert.status),
-          esc(cert.verification_url)
-        ].join(',') + '\n';
+    if (activeTab === 'photos') {
+      csvContent += 'ID,Title,Caption,Image URL,Uploaded At\n';
+      photos.forEach(ph => {
+        csvContent += [ph.id, esc(ph.title), esc(ph.caption), esc(ph.image_url), esc(ph.created_at)].join(',') + '\n';
       });
     } else if (activeTab === 'college_internships') {
       csvContent += 'ID,Title,Domain,Type,Duration,Badge,Mode,Scholarship,Schedule,Status,Date\n';
       collegeInternships.forEach(ci => {
         csvContent += [ci.id, esc(ci.title), esc(ci.domain), esc(ci.internship_type), esc(ci.duration), esc(ci.badge), esc(ci.mode), esc(ci.stipend_or_scholarship), esc(ci.schedule_info), esc(ci.status), esc(ci.created_at)].join(',') + '\n';
-      });
-    } else if (activeTab === 'event_registrations') {
-      csvContent += 'ID,Registration No,Event Title,Name,Email,Phone,College,Year,Status,Notes,Date\n';
-      eventRegistrations.forEach(r => {
-        csvContent += [r.id, esc(r.registration_no), esc(r.event_title), esc(r.name), esc(r.email), esc(r.phone), esc(r.college), esc(r.year), esc(r.status), esc(r.notes), esc(r.created_at)].join(',') + '\n';
       });
     } else if (activeTab === 'projects') {
       csvContent += 'ID,Title,Heading,Category,Tags,Media URL,Demo URL\n';
@@ -1257,72 +739,34 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
   if (!isOpen) return null;
 
-  // Search filters
-  const filteredContacts = contacts.filter(c => {
-    const q = searchQuery.toLowerCase();
-    return (
-      (c.name && c.name.toLowerCase().includes(q)) ||
-      (c.email && c.email.toLowerCase().includes(q)) ||
-      (c.phone && c.phone.toLowerCase().includes(q)) ||
-      (c.subject && c.subject.toLowerCase().includes(q)) ||
-      (c.message && c.message.toLowerCase().includes(q))
-    );
-  });
+  const q = searchQuery.toLowerCase();
+  const filteredPhotos = photos.filter(ph =>
+    (ph.title && ph.title.toLowerCase().includes(q)) ||
+    (ph.caption && ph.caption.toLowerCase().includes(q)) ||
+    (ph.image_url && ph.image_url.toLowerCase().includes(q))
+  );
 
-  const filteredInternships = internships.filter(i => {
-    const q = searchQuery.toLowerCase();
-    return (
-      (i.name && i.name.toLowerCase().includes(q)) ||
-      (i.email && i.email.toLowerCase().includes(q)) ||
-      (i.phone && i.phone.toLowerCase().includes(q)) ||
-      (i.college && i.college.toLowerCase().includes(q)) ||
-      (i.course && i.course.toLowerCase().includes(q)) ||
-      (i.technology && i.technology.toLowerCase().includes(q))
-    );
-  });
+  const filteredProjects = projects.filter(p =>
+    (p.title && p.title.toLowerCase().includes(q)) ||
+    (p.heading && p.heading.toLowerCase().includes(q)) ||
+    (p.category && p.category.toLowerCase().includes(q)) ||
+    (p.description && p.description.toLowerCase().includes(q))
+  );
 
-  const filteredEventRegs = eventRegistrations.filter(r => {
-    const q = searchQuery.toLowerCase();
-    return (
-      (r.name && r.name.toLowerCase().includes(q)) ||
-      (r.email && r.email.toLowerCase().includes(q)) ||
-      (r.phone && r.phone.toLowerCase().includes(q)) ||
-      (r.college && r.college.toLowerCase().includes(q)) ||
-      (r.event_title && r.event_title.toLowerCase().includes(q)) ||
-      (r.registration_no && r.registration_no.toLowerCase().includes(q))
-    );
-  });
+  const filteredEvents = events.filter(ev =>
+    (ev.title && ev.title.toLowerCase().includes(q)) ||
+    (ev.tagline && ev.tagline.toLowerCase().includes(q)) ||
+    (ev.location && ev.location.toLowerCase().includes(q)) ||
+    (ev.description && ev.description.toLowerCase().includes(q))
+  );
 
-  const filteredProjects = projects.filter(p => {
-    const q = searchQuery.toLowerCase();
-    return (
-      (p.title && p.title.toLowerCase().includes(q)) ||
-      (p.heading && p.heading.toLowerCase().includes(q)) ||
-      (p.category && p.category.toLowerCase().includes(q)) ||
-      (p.description && p.description.toLowerCase().includes(q))
-    );
-  });
-
-  const filteredEvents = events.filter(ev => {
-    const q = searchQuery.toLowerCase();
-    return (
-      (ev.title && ev.title.toLowerCase().includes(q)) ||
-      (ev.tagline && ev.tagline.toLowerCase().includes(q)) ||
-      (ev.location && ev.location.toLowerCase().includes(q)) ||
-      (ev.description && ev.description.toLowerCase().includes(q))
-    );
-  });
-
-  const filteredCollegeInternships = collegeInternships.filter(ci => {
-    const q = searchQuery.toLowerCase();
-    return (
-      (ci.title && ci.title.toLowerCase().includes(q)) ||
-      (ci.domain && ci.domain.toLowerCase().includes(q)) ||
-      (ci.badge && ci.badge.toLowerCase().includes(q)) ||
-      (ci.mode && ci.mode.toLowerCase().includes(q)) ||
-      (ci.description && ci.description.toLowerCase().includes(q))
-    );
-  });
+  const filteredCollegeInternships = collegeInternships.filter(ci =>
+    (ci.title && ci.title.toLowerCase().includes(q)) ||
+    (ci.domain && ci.domain.toLowerCase().includes(q)) ||
+    (ci.badge && ci.badge.toLowerCase().includes(q)) ||
+    (ci.mode && ci.mode.toLowerCase().includes(q)) ||
+    (ci.description && ci.description.toLowerCase().includes(q))
+  );
 
   return (
     <div className="admin-modal-backdrop" onClick={onClose}>
@@ -1330,10 +774,10 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
         {/* Header */}
         <div className="admin-modal-header">
           <div className="admin-header-title-wrap">
-            <img 
-              src="/logo.png" 
-              alt="Wingroo Technologies" 
-              className="admin-brand-logo" 
+            <img
+              src="/logo.png"
+              alt="Wingroo Technologies"
+              className="admin-brand-logo"
               style={{ height: '38px', width: 'auto', objectFit: 'contain' }}
             />
             <div className="admin-header-icon">
@@ -1348,16 +792,16 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                 </span>
               </h3>
               <p className="admin-header-subtitle">
-                Manage inquiries, candidate applications, portfolio projects & public events
+                Manage website photo showcase, college internship postings, portfolio projects & public events
               </p>
             </div>
           </div>
 
           {/* Unified Role Switcher */}
           <div className="portal-role-switch-tabs">
-            <button 
-              type="button" 
-              className="portal-role-btn" 
+            <button
+              type="button"
+              className="portal-role-btn"
               onClick={() => typeof onSwitchRole === 'function' && onSwitchRole('student')}
               title="Switch to Candidate Portal"
             >
@@ -1373,25 +817,25 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
           <div className="admin-header-actions">
             {isAuthenticated && (
               <>
-                <button 
-                  onClick={loadAllData} 
-                  className="admin-icon-btn" 
+                <button
+                  onClick={loadAllData}
+                  className="admin-icon-btn"
                   title="Refresh latest data from database"
                 >
                   <RefreshCw size={16} className={loading ? 'spin-anim' : ''} />
                 </button>
-                <button 
-                  onClick={handleLogout} 
-                  className="admin-icon-btn" 
+                <button
+                  onClick={handleLogout}
+                  className="admin-icon-btn"
                   title="Lock / Logout"
                 >
                   <Lock size={16} />
                 </button>
               </>
             )}
-            <button 
-              onClick={onClose} 
-              className="admin-icon-btn admin-close-btn" 
+            <button
+              onClick={onClose}
+              className="admin-icon-btn admin-close-btn"
               title="Close Portal"
             >
               <X size={18} />
@@ -1403,7 +847,6 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
         {!isAuthenticated ? (
           <div className="admin-login-body">
             {showForgot ? (
-              /* Admin Forgot / Reset Password Card */
               <div className="admin-login-card">
                 <div className="admin-login-icon">
                   <KeyRound size={26} />
@@ -1435,7 +878,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                       <label className="admin-form-label">Administrator Email Address</label>
                       <div className="admin-input-wrap">
                         <Mail size={17} className="admin-input-icon" />
-                        <input 
+                        <input
                           type="email"
                           value={forgotEmail}
                           onChange={(e) => setForgotEmail(e.target.value)}
@@ -1457,7 +900,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                       <label className="admin-form-label">New Password (min 6 characters)</label>
                       <div className="admin-input-wrap">
                         <Lock size={17} className="admin-input-icon" />
-                        <input 
+                        <input
                           type="password"
                           value={forgotNewPass}
                           onChange={(e) => setForgotNewPass(e.target.value)}
@@ -1472,7 +915,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                       <label className="admin-form-label">Confirm New Password</label>
                       <div className="admin-input-wrap">
                         <Lock size={17} className="admin-input-icon" />
-                        <input 
+                        <input
                           type="password"
                           value={forgotConfirmPass}
                           onChange={(e) => setForgotConfirmPass(e.target.value)}
@@ -1491,8 +934,8 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                 )}
 
                 <div className="admin-auth-footer">
-                  <button 
-                    type="button" 
+                  <button
+                    type="button"
                     onClick={() => { setShowForgot(false); setForgotErr(''); setForgotMsg(''); }}
                     className="admin-back-btn"
                   >
@@ -1501,14 +944,13 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                 </div>
               </div>
             ) : (
-              /* Admin Sign In Card */
               <div className="admin-login-card">
                 <div className="admin-login-icon">
                   <ShieldCheck size={26} />
                 </div>
                 <h3 className="admin-login-title">Admin Sign In</h3>
                 <p className="admin-login-subtitle">
-                  Sign in with your administrator email and password to access system metrics, candidate applications, inquiries, and certificate management.
+                  Sign in with your administrator email and password to manage main website gallery photos, internship cohorts, portfolio projects, and public events.
                 </p>
 
                 {authError && (
@@ -1523,7 +965,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                     <label className="admin-form-label">Administrator Email</label>
                     <div className="admin-input-wrap">
                       <Mail size={17} className="admin-input-icon" />
-                      <input 
+                      <input
                         type="email"
                         value={loginForm.email}
                         onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })}
@@ -1538,7 +980,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                   <div className="admin-form-group">
                     <div className="admin-label-row">
                       <label className="admin-form-label">Password</label>
-                      <button 
+                      <button
                         type="button"
                         onClick={() => {
                           setShowForgot(true);
@@ -1554,7 +996,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                     </div>
                     <div className="admin-input-wrap">
                       <Lock size={17} className="admin-input-icon" />
-                      <input 
+                      <input
                         type="password"
                         value={loginForm.password}
                         onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
@@ -1602,25 +1044,25 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
               </div>
             </div>
 
-            {/* Stats Row */}
+            {/* Stats Row (Main Website Consoles Only) */}
             <div className="admin-stats-grid">
               <div className="admin-stat-card">
                 <div className="admin-stat-icon-wrap icon-purple">
-                  <MessageSquare size={24} />
+                  <Images size={24} />
                 </div>
                 <div>
-                  <div className="admin-stat-val">{stats.total_contacts}</div>
-                  <div className="admin-stat-label">Contact Inquiries</div>
+                  <div className="admin-stat-val">{photos.length}</div>
+                  <div className="admin-stat-label">Website Gallery Photos</div>
                 </div>
               </div>
 
               <div className="admin-stat-card">
-                <div className="admin-stat-icon-wrap icon-emerald">
+                <div className="admin-stat-icon-wrap" style={{ background: '#ecfdf5', color: '#059669' }}>
                   <GraduationCap size={24} />
                 </div>
                 <div>
-                  <div className="admin-stat-val">{stats.total_internships}</div>
-                  <div className="admin-stat-label">Intern Applications</div>
+                  <div className="admin-stat-val">{collegeInternships.length}</div>
+                  <div className="admin-stat-label">College Intern Postings</div>
                 </div>
               </div>
 
@@ -1635,16 +1077,6 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
               </div>
 
               <div className="admin-stat-card">
-                <div className="admin-stat-icon-wrap" style={{ background: '#e0f2fe', color: '#0284c7' }}>
-                  <CalendarCheck size={24} />
-                </div>
-                <div>
-                  <div className="admin-stat-val">{eventRegistrations.length}</div>
-                  <div className="admin-stat-label">Event Registrations</div>
-                </div>
-              </div>
-
-              <div className="admin-stat-card">
                 <div className="admin-stat-icon-wrap" style={{ background: '#fffbeb', color: '#d97706' }}>
                   <CalendarCheck size={24} />
                 </div>
@@ -1653,54 +1085,20 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                   <div className="admin-stat-label">Public Events</div>
                 </div>
               </div>
-
-              <div className="admin-stat-card">
-                <div className="admin-stat-icon-wrap" style={{ background: '#ecfdf5', color: '#059669' }}>
-                  <GraduationCap size={24} />
-                </div>
-                <div>
-                  <div className="admin-stat-val">{collegeInternships.length}</div>
-                  <div className="admin-stat-label">College Intern Postings</div>
-                </div>
-              </div>
             </div>
 
-            {/* Controls Bar: 6 Tabs, Search, Export */}
+            {/* Controls Bar: 4 Clean Tabs, Search, Export */}
             <div className="admin-controls-bar">
               <div className="admin-tabs-list">
-                <button 
-                  className={`admin-tab-btn ${activeTab === 'contacts' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('contacts')}
+                <button
+                  className={`admin-tab-btn ${activeTab === 'photos' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('photos')}
                 >
-                  <MessageSquare size={16} />
-                  <span>Contacts</span>
-                  <span className="admin-tab-count">{contacts.length}</span>
+                  <Images size={16} />
+                  <span>Website Photos</span>
+                  <span className="admin-tab-count">{photos.length}</span>
                 </button>
-                <button 
-                  className={`admin-tab-btn ${activeTab === 'internships' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('internships')}
-                >
-                  <GraduationCap size={16} />
-                  <span>Intern Applications</span>
-                  <span className="admin-tab-count">{internships.length}</span>
-                </button>
-                <button 
-                  className={`admin-tab-btn ${activeTab === 'students' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('students')}
-                >
-                  <User size={16} />
-                  <span>Candidate Accounts</span>
-                  <span className="admin-tab-count">{studentsList.length}</span>
-                </button>
-                <button 
-                  className={`admin-tab-btn ${activeTab === 'certificates' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('certificates')}
-                >
-                  <Award size={16} />
-                  <span>Certificates Registry</span>
-                  <span className="admin-tab-count">{certificatesList.length}</span>
-                </button>
-                <button 
+                <button
                   className={`admin-tab-btn ${activeTab === 'college_internships' ? 'active' : ''}`}
                   onClick={() => setActiveTab('college_internships')}
                 >
@@ -1708,15 +1106,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                   <span>College Internship Postings</span>
                   <span className="admin-tab-count">{collegeInternships.length}</span>
                 </button>
-                <button 
-                  className={`admin-tab-btn ${activeTab === 'event_registrations' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('event_registrations')}
-                >
-                  <CalendarCheck size={16} />
-                  <span>Event Registrations</span>
-                  <span className="admin-tab-count">{eventRegistrations.length}</span>
-                </button>
-                <button 
+                <button
                   className={`admin-tab-btn ${activeTab === 'projects' ? 'active' : ''}`}
                   onClick={() => setActiveTab('projects')}
                 >
@@ -1724,7 +1114,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                   <span>Portfolio Postings</span>
                   <span className="admin-tab-count">{projects.length}</span>
                 </button>
-                <button 
+                <button
                   className={`admin-tab-btn ${activeTab === 'events' ? 'active' : ''}`}
                   onClick={() => setActiveTab('events')}
                 >
@@ -1737,7 +1127,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
               <div className="admin-actions-group">
                 <div className="admin-search-wrap">
                   <Search size={16} className="admin-search-icon" />
-                  <input 
+                  <input
                     type="text"
                     placeholder={`Search ${activeTab}...`}
                     value={searchQuery}
@@ -1753,709 +1143,189 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
               </div>
             </div>
 
-            {/* TAB 1: CONTACTS */}
-            {activeTab === 'contacts' && (
-              <div className="admin-table-card">
-                <div className="admin-table-responsive">
-                  <table className="admin-data-table">
-                    <thead>
-                      <tr>
-                        <th>ID</th>
-                        <th>Sender Name & Contact</th>
-                        <th>Subject / Domain</th>
-                        <th>Status / Lifecycle</th>
-                        <th>Message Preview</th>
-                        <th>Received On</th>
-                        <th>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredContacts.length > 0 ? (
-                        filteredContacts.map((c) => (
-                          <tr key={c.id}>
-                            <td><strong>#{c.id}</strong></td>
-                            <td>
-                              <div className="candidate-name-cell">{c.name}</div>
-                              <div className="candidate-contact-sub">
-                                {c.email} {c.phone && `• ${c.phone}`}
-                              </div>
-                            </td>
-                            <td>
-                              <span className="admin-badge badge-inquiry">{c.subject || 'General'}</span>
-                            </td>
-                            <td>
-                              <select 
-                                value={c.status || 'Under Review'}
-                                onChange={(e) => handleUpdateContactStatus(c.id, e.target.value)}
-                                style={{
-                                  fontSize: '0.78rem',
-                                  fontWeight: 700,
-                                  padding: '4px 8px',
-                                  borderRadius: '8px',
-                                  border: '1px solid #cbd5e1',
-                                  background: c.status === 'Completed' ? '#dcfce7' : c.status === 'In Progress' ? '#f3e8ff' : '#eff6ff',
-                                  color: c.status === 'Completed' ? '#15803d' : c.status === 'In Progress' ? '#7c3aed' : '#2563eb',
-                                  cursor: 'pointer'
-                                }}
+            {/* TAB 1: WEBSITE GALLERY PHOTOS (UPLOAD & MANAGE) */}
+            {activeTab === 'photos' && (
+              <div>
+                <div className="admin-post-form-card">
+                  <div className="admin-form-header">
+                    <h4 className="admin-form-title">
+                      <Images size={20} style={{ color: '#4f46e5' }} />
+                      <span>Upload Website Showcase Photos (Auto-Scrolling Gallery)</span>
+                    </h4>
+                    {photoSuccessMsg && (
+                      <span className="admin-post-success-msg">
+                        <CheckCircle size={16} />
+                        {photoSuccessMsg}
+                      </span>
+                    )}
+                  </div>
+
+                  <form onSubmit={handlePublishPhotos} className="admin-form-grid">
+                    <div className="admin-form-field">
+                      <label className="admin-form-label">Photo Title (Optional)</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. AI Lab Cohort 2026, Campus Workshop"
+                        value={newPhotoTitle}
+                        onChange={(e) => setNewPhotoTitle(e.target.value)}
+                        className="admin-input"
+                      />
+                    </div>
+
+                    <div className="admin-form-field">
+                      <label className="admin-form-label">Short Caption (Optional)</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Hands-on mentoring at Wingroo Hub"
+                        value={newPhotoCaption}
+                        onChange={(e) => setNewPhotoCaption(e.target.value)}
+                        className="admin-input"
+                      />
+                    </div>
+
+                    <div className="admin-form-field admin-form-full">
+                      <label className="admin-form-label">Select One or Multiple Photos *</label>
+                      <div className="admin-file-upload-box">
+                        <label className="admin-file-upload-label">
+                          <Upload size={18} style={{ color: '#4f46e5' }} />
+                          <span>
+                            {photoUploading
+                              ? 'Uploading photo(s) to server...'
+                              : 'Click to Browse & Upload Photo(s) (PNG, JPG, WebP — single or multiple)'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            onChange={handleGalleryFileUpload}
+                            className="admin-file-hidden-input"
+                            disabled={photoUploading}
+                          />
+                        </label>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
+                        <input
+                          type="url"
+                          placeholder="Or paste Image / Google Drive URL (https://...)"
+                          value={newPhotoUrlInput}
+                          onChange={(e) => setNewPhotoUrlInput(e.target.value)}
+                          className="admin-input"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddPhotoUrl}
+                          className="admin-refresh-pill-btn"
+                          style={{ whiteSpace: 'nowrap' }}
+                        >
+                          + Queue URL
+                        </button>
+                      </div>
+
+                      {pendingPhotos.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '14px' }}>
+                          {pendingPhotos.map((item, idx) => (
+                            <div
+                              key={`${item.url}-${idx}`}
+                              className="admin-media-preview-box"
+                              style={{ width: '130px', height: '92px', position: 'relative', margin: 0 }}
+                            >
+                              <img
+                                src={item.url}
+                                alt={item.originalName || 'Queued photo'}
+                                className="admin-preview-img"
+                                style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '8px' }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setPendingPhotos(prev => prev.filter((_, i) => i !== idx))}
+                                className="admin-remove-media-btn"
+                                title="Remove queued photo"
                               >
-                                <option value="Under Review">Under Review</option>
-                                <option value="In Discussion">In Discussion</option>
-                                <option value="Proposal Sent">Proposal Sent</option>
-                                <option value="In Progress">In Progress</option>
-                                <option value="Completed">Completed</option>
-                                <option value="Cancelled">Cancelled</option>
-                              </select>
-                            </td>
-                            <td>
-                              <div className="message-preview-cell" title={c.message}>
-                                {c.message}
-                              </div>
-                            </td>
-                            <td style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                              {c.created_at || 'Recently'}
-                            </td>
-                            <td>
-                              <div className="table-actions-cell">
-                                <button 
-                                  onClick={() => { setSelectedItem(c); setSelectedType('contact'); }}
-                                  className="action-pill-btn action-view"
-                                  title="View Full Details"
-                                >
-                                  <Eye size={13} />
-                                  <span>View</span>
-                                </button>
-                                {c.phone && (
-                                  <a 
-                                    href={`https://wa.me/91${c.phone.replace(/[^0-9]/g, '')}`} 
-                                    target="_blank" 
-                                    rel="noopener noreferrer"
-                                    className="action-pill-btn action-whatsapp"
-                                    title="Chat on WhatsApp"
-                                  >
-                                    <span>WhatsApp</span>
-                                  </a>
-                                )}
-                                <a 
-                                  href={`mailto:${c.email}?subject=Reply regarding ${encodeURIComponent(c.subject || 'Wingroo Technologies')}`}
-                                  className="action-pill-btn action-email"
-                                  title="Send Email"
-                                >
-                                  <Mail size={13} />
-                                </a>
-                                <button 
-                                  onClick={(e) => handleDeleteContact(c.id, e)}
+                                ✕
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="admin-form-full">
+                      <button
+                        type="submit"
+                        disabled={photoPosting || photoUploading}
+                        className="admin-submit-btn"
+                      >
+                        <PlusCircle size={16} />
+                        <span>
+                          {photoPosting
+                            ? 'Publishing...'
+                            : `Publish ${pendingPhotos.length > 1 ? `${pendingPhotos.length} Photos` : 'Photo'} to Main Website`}
+                        </span>
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                {/* Published Photos Table */}
+                <div className="admin-table-card">
+                  <div className="admin-table-responsive">
+                    <table className="admin-data-table">
+                      <thead>
+                        <tr>
+                          <th>ID</th>
+                          <th>Photo Preview</th>
+                          <th>Title & Caption</th>
+                          <th>Uploaded On</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredPhotos.length > 0 ? (
+                          filteredPhotos.map((ph) => (
+                            <tr key={ph.id}>
+                              <td><strong>#{ph.id}</strong></td>
+                              <td>
+                                <img
+                                  src={ph.image_url}
+                                  alt={ph.title || 'Website showcase'}
+                                  style={{ width: '96px', height: '62px', borderRadius: '8px', objectFit: 'cover', border: '1px solid #e2e8f0' }}
+                                />
+                              </td>
+                              <td>
+                                <div className="candidate-name-cell">{ph.title || 'Wingroo Highlight'}</div>
+                                <div className="candidate-contact-sub">{ph.caption || 'Displayed in main website auto-scroll gallery'}</div>
+                              </td>
+                              <td style={{ fontSize: '0.82rem', color: '#64748b' }}>{ph.created_at || 'Recent'}</td>
+                              <td>
+                                <button
+                                  onClick={(e) => handleDeletePhoto(ph.id, e)}
                                   className="action-pill-btn action-delete"
-                                  title="Delete Record"
+                                  title="Delete Photo"
                                 >
                                   <Trash2 size={13} />
+                                  <span>Delete</span>
                                 </button>
-                              </div>
+                              </td>
+                            </tr>
+                          ))
+                        ) : (
+                          <tr>
+                            <td colSpan="5" style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
+                              No custom gallery photos uploaded yet. Upload photos above to showcase them on the scrolling website gallery!
                             </td>
                           </tr>
-                        ))
-                      ) : (
-                        <tr>
-                          <td colSpan="7">
-                            <div className="admin-empty-state">
-                              <MessageSquare className="admin-empty-icon" />
-                              <p>No contact inquiries found.</p>
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             )}
 
-            {/* TAB 2: INTERNSHIPS */}
-            {activeTab === 'internships' && (
-              <div className="admin-table-card">
-                <div className="admin-table-responsive">
-                  <table className="admin-data-table">
-                    <thead>
-                      <tr>
-                        <th>Application Ref</th>
-                        <th>Student Name & Contact</th>
-                        <th>College & Course</th>
-                        <th>Program & Technology</th>
-                        <th>Review Status</th>
-                        <th>Applied On</th>
-                        <th>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredInternships.length > 0 ? (
-                        filteredInternships.map((i) => (
-                          <tr key={i.id}>
-                            <td>
-                              <strong style={{ color: '#0ea5e9', fontSize: '0.8rem' }}>
-                                {i.application_no || `#WINGROO-INT-${String(i.id).padStart(4, '0')}`}
-                              </strong>
-                            </td>
-                            <td>
-                              <div className="candidate-name-cell">{i.name}</div>
-                              <div className="candidate-contact-sub">
-                                {i.email} • {i.phone}
-                              </div>
-                            </td>
-                            <td>
-                              <div style={{ fontWeight: 500, fontSize: '0.85rem' }}>{i.college}</div>
-                              <div className="candidate-contact-sub">{i.course} ({i.year})</div>
-                            </td>
-                            <td>
-                              <span className="admin-badge badge-intern">{i.internship_type}</span>
-                              <div style={{ marginTop: '4px' }}>
-                                <span className="admin-badge badge-tech">{i.technology}</span>
-                              </div>
-                            </td>
-                            <td>
-                              <select 
-                                value={i.status || 'Under Review'}
-                                onChange={(e) => handleUpdateInternshipStatus(i.id, e.target.value)}
-                                style={{
-                                  padding: '5px 10px',
-                                  borderRadius: '8px',
-                                  fontSize: '0.75rem',
-                                  fontWeight: 700,
-                                  border: '1px solid rgba(0,0,0,0.1)',
-                                  background: (i.status === 'Selected') ? '#dcfce7' : (i.status === 'Shortlisted') ? '#e0f2fe' : (i.status === 'Interview Scheduled') ? '#e0e7ff' : (i.status === 'Rejected') ? '#fee2e2' : '#fef9c3',
-                                  color: (i.status === 'Selected') ? '#15803d' : (i.status === 'Shortlisted') ? '#0369a1' : (i.status === 'Interview Scheduled') ? '#4338ca' : (i.status === 'Rejected') ? '#b91c1c' : '#a16207',
-                                  cursor: 'pointer'
-                                }}
-                              >
-                                <option value="Under Review">⏳ Under Review</option>
-                                <option value="Shortlisted">📋 Shortlisted</option>
-                                <option value="Interview Scheduled">💻 Interview Scheduled</option>
-                                <option value="Selected">✅ Selected</option>
-                                <option value="Completed">🎓 Completed</option>
-                                <option value="Rejected">❌ Rejected</option>
-                              </select>
-                            </td>
-                            <td style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                              {i.created_at || 'Recently'}
-                            </td>
-                            <td>
-                              <div className="table-actions-cell">
-                                <button 
-                                  onClick={() => { setSelectedItem(i); setSelectedType('internship'); }}
-                                  className="action-pill-btn action-view"
-                                  title="View Full Details"
-                                >
-                                  <Eye size={13} />
-                                  <span>View</span>
-                                </button>
-                                {i.phone && (
-                                  <a 
-                                    href={`https://wa.me/91${i.phone.replace(/[^0-9]/g, '')}?text=Hi ${encodeURIComponent(i.name)}, regarding your internship application at Wingroo Technologies:`} 
-                                    target="_blank" 
-                                    rel="noopener noreferrer"
-                                    className="action-pill-btn action-whatsapp"
-                                    title="Contact on WhatsApp"
-                                  >
-                                    <span>WhatsApp</span>
-                                  </a>
-                                )}
-                                <a 
-                                  href={`mailto:${i.email}?subject=Wingroo Technologies - Internship Application Follow-up`}
-                                  className="action-pill-btn action-email"
-                                  title="Send Email"
-                                >
-                                  <Mail size={13} />
-                                </a>
-                                <button 
-                                  onClick={(e) => handleDeleteInternship(i.id, e)}
-                                  className="action-pill-btn action-delete"
-                                  title="Delete Record"
-                                >
-                                  <Trash2 size={13} />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))
-                      ) : (
-                        <tr>
-                          <td colSpan="6">
-                            <div className="admin-empty-state">
-                              <GraduationCap className="admin-empty-icon" />
-                              <p>No internship applications found.</p>
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
-            {/* TAB: REGISTERED STUDENT ACCOUNTS & INTERN PROFILES */}
-            {activeTab === 'students' && (
-              <div className="admin-table-card">
-                <div className="admin-table-header-row" style={{ padding: '16px 20px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#1e293b' }}>
-                    Registered Student Interns ({studentsList.length})
-                  </h4>
-                  <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                    Profiles with identity verification, assigned projects, and certificate milestones
-                  </span>
-                </div>
-
-                <div className="admin-table-responsive">
-                  <table className="admin-data-table">
-                    <thead>
-                      <tr>
-                        <th>ID</th>
-                        <th>Student Name & Role</th>
-                        <th>Institution & Reg No</th>
-                        <th>Project & Dates</th>
-                        <th>Proof & Selfie</th>
-                        <th>Workflow Status</th>
-                        <th>Certificate Action</th>
-                        <th>Manage</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {studentsList.length > 0 ? (
-                        studentsList
-                          .filter((st) => {
-                            if (!searchQuery) return true;
-                            const q = searchQuery.toLowerCase();
-                            return (
-                              st.full_name?.toLowerCase().includes(q) ||
-                              st.email?.toLowerCase().includes(q) ||
-                              st.register_number?.toLowerCase().includes(q) ||
-                              st.college_name?.toLowerCase().includes(q) ||
-                              st.candidate_type?.toLowerCase().includes(q) ||
-                              st.candidate_type_display?.toLowerCase().includes(q)
-                            );
-                          })
-                          .map((st) => {
-                            const isCertIssued = st.status === 'CERTIFICATE_ISSUED' || !!st.certificate;
-                            const isCompleted = st.status === 'COMPLETED';
-
-                            return (
-                              <tr key={st.id}>
-                                <td><strong>#{st.id}</strong></td>
-                                <td>
-                                  <div className="candidate-name-cell">{st.full_name}</div>
-                                  <div className="candidate-contact-sub">{st.email} • {st.mobile_number}</div>
-                                  <div style={{ marginTop: '4px' }}>
-                                    <span className={`admin-badge ${st.candidate_type === 'PROJECT_CLIENT' ? 'badge-warning' : 'badge-tech'}`} style={{ fontSize: '0.68rem' }}>
-                                      {st.candidate_type_display || (st.candidate_type === 'PROJECT_CLIENT' ? 'Project Client Candidate' : 'Internship & Event Candidate')}
-                                    </span>
-                                  </div>
-                                </td>
-                                <td>
-                                  <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{st.college_name}</div>
-                                  <div className="candidate-contact-sub">{st.department} ({st.course})</div>
-                                  <div style={{ fontSize: '0.75rem', color: '#0284c7', fontFamily: 'monospace', marginTop: '2px' }}>
-                                    Reg: {st.register_number}
-                                  </div>
-                                </td>
-                                <td>
-                                  <div style={{ fontWeight: 600, fontSize: '0.85rem', color: '#0f172a' }}>{st.project_name}</div>
-                                  <div className="candidate-contact-sub">
-                                    {st.start_date} to {st.end_date || 'Ongoing'}
-                                  </div>
-                                  <button 
-                                    type="button" 
-                                    onClick={() => {
-                                      setEndDateModal({ internshipId: st.internship_id, studentName: st.full_name });
-                                      setNewEndDate(st.end_date || new Date().toISOString().slice(0, 10));
-                                    }}
-                                    style={{
-                                      marginTop: '4px',
-                                      padding: '2px 8px',
-                                      fontSize: '0.7rem',
-                                      background: '#f1f5f9',
-                                      border: '1px solid #cbd5e1',
-                                      borderRadius: '4px',
-                                      cursor: 'pointer',
-                                      color: '#475569'
-                                    }}
-                                  >
-                                    📅 {st.end_date ? 'Edit End Date' : 'Set End Date'}
-                                  </button>
-                                </td>
-                                <td>
-                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                    {st.college_id_card ? (
-                                      <button 
-                                        type="button" 
-                                        onClick={() => setStudentDocModal({ type: 'ID Card Proof', url: st.college_id_card })}
-                                        className="action-pill-btn action-view"
-                                        style={{ fontSize: '0.72rem', padding: '3px 8px' }}
-                                      >
-                                        <Eye size={11} />
-                                        <span>View ID Card</span>
-                                      </button>
-                                    ) : (
-                                      <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>No ID uploaded</span>
-                                    )}
-
-                                    {st.selfie_photo ? (
-                                      <button 
-                                        type="button" 
-                                        onClick={() => setStudentDocModal({ type: 'Selfie Photo', url: st.selfie_photo })}
-                                        className="action-pill-btn action-view"
-                                        style={{ fontSize: '0.72rem', padding: '3px 8px' }}
-                                      >
-                                        <Eye size={11} />
-                                        <span>View Selfie</span>
-                                      </button>
-                                    ) : (
-                                      <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>No Selfie</span>
-                                    )}
-                                  </div>
-                                </td>
-                                <td>
-                                  <select 
-                                    value={st.status || 'REGISTERED'}
-                                    disabled={isCertIssued}
-                                    onChange={(e) => handleUpdateStudentStatus(st.internship_id, e.target.value)}
-                                    style={{
-                                      padding: '4px 8px',
-                                      borderRadius: '6px',
-                                      fontSize: '0.75rem',
-                                      fontWeight: 700,
-                                      border: '1px solid #cbd5e1',
-                                      background: isCertIssued ? '#dcfce7' : isCompleted ? '#e0f2fe' : '#fef9c3',
-                                      color: isCertIssued ? '#15803d' : isCompleted ? '#0369a1' : '#a16207',
-                                      cursor: isCertIssued ? 'not-allowed' : 'pointer'
-                                    }}
-                                  >
-                                    <option value="REGISTERED">Registered</option>
-                                    <option value="IN_PROGRESS">In Progress</option>
-                                    <option value="COMPLETED">Completed</option>
-                                  </select>
-                                </td>
-                                <td>
-                                  {isCertIssued ? (
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                      <span className="admin-badge badge-selected" style={{ fontSize: '0.7rem' }}>
-                                        {st.certificate?.certificate_id || 'Issued'}
-                                      </span>
-                                      {st.certificate && (
-                                        <button 
-                                          type="button" 
-                                          onClick={() => handleDownloadIssuedPdf(st.certificate.id, st.certificate.certificate_id, st.full_name)}
-                                          className="action-pill-btn action-email"
-                                          style={{ fontSize: '0.72rem', padding: '3px 8px' }}
-                                        >
-                                          <Download size={11} />
-                                          <span>PDF</span>
-                                        </button>
-                                      )}
-                                    </div>
-                                  ) : isCompleted ? (
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                      <button 
-                                        type="button" 
-                                        onClick={() => handlePreviewCertificate(st.internship_id)}
-                                        className="action-pill-btn action-view"
-                                        style={{ fontSize: '0.72rem', padding: '4px 8px' }}
-                                        disabled={certActionLoading}
-                                      >
-                                        <Eye size={11} />
-                                        <span>Preview PDF</span>
-                                      </button>
-                                      <button 
-                                        type="button" 
-                                        onClick={() => handleGenerateCertificate(st.internship_id, st.full_name)}
-                                        className="action-pill-btn"
-                                        style={{ background: '#0284c7', color: '#fff', border: 'none', fontSize: '0.72rem', padding: '4px 8px', fontWeight: 700 }}
-                                        disabled={certActionLoading}
-                                      >
-                                        <Award size={11} />
-                                        <span>Issue Certificate</span>
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Complete internship first</span>
-                                  )}
-                                </td>
-                                <td>
-                                  <div className="table-actions-cell" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                    <button 
-                                      type="button" 
-                                      onClick={() => handleOpenEditStudent(st)}
-                                      className="action-pill-btn action-edit"
-                                      style={{ fontSize: '0.72rem', padding: '3px 8px' }}
-                                      title="Update Candidate Account"
-                                    >
-                                      <Pencil size={11} />
-                                      <span>Update</span>
-                                    </button>
-                                    <button 
-                                      type="button" 
-                                      onClick={() => handleDeleteStudent(st.id, st.full_name)}
-                                      className="action-pill-btn action-delete"
-                                      style={{ fontSize: '0.72rem', padding: '3px 8px' }}
-                                      title="Delete Candidate Account"
-                                    >
-                                      <Trash2 size={11} />
-                                      <span>Delete</span>
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })
-                      ) : (
-                        <tr>
-                          <td colSpan="8" style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
-                            No registered student interns found.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
-            {/* TAB: CERTIFICATES REGISTRY */}
-            {activeTab === 'certificates' && (
-              <div className="admin-table-card">
-                <div className="admin-table-header-row" style={{ padding: '16px 20px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#1e293b' }}>
-                    Official Certificate Registry ({certificatesList.length})
-                  </h4>
-                  <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                    Digitally generated and QR-verifiable internship certificates with sequential IDs
-                  </span>
-                </div>
-
-                <div className="admin-table-responsive">
-                  <table className="admin-data-table">
-                    <thead>
-                      <tr>
-                        <th>Certificate Serial</th>
-                        <th>Student Name</th>
-                        <th>Project Title</th>
-                        <th>Official Issue Date</th>
-                        <th>Registry Status</th>
-                        <th>Verification Link</th>
-                        <th>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {certificatesList.length > 0 ? (
-                        certificatesList
-                          .filter((c) => {
-                            if (!searchQuery) return true;
-                            const q = searchQuery.toLowerCase();
-                            return (
-                              c.certificate_id?.toLowerCase().includes(q) ||
-                              c.student_name?.toLowerCase().includes(q) ||
-                              c.project_name?.toLowerCase().includes(q)
-                            );
-                          })
-                          .map((cert) => {
-                            const isValid = cert.status === 'VALID';
-
-                            return (
-                              <tr key={cert.id}>
-                                <td>
-                                  <strong style={{ color: '#0284c7', fontFamily: 'monospace', fontSize: '0.88rem' }}>
-                                    {cert.certificate_id}
-                                  </strong>
-                                </td>
-                                <td>
-                                  <div className="candidate-name-cell">{cert.student_name}</div>
-                                </td>
-                                <td>
-                                  <div style={{ fontSize: '0.82rem', color: '#334155' }}>{cert.project_name}</div>
-                                </td>
-                                <td>
-                                  <div style={{ fontSize: '0.82rem', color: '#64748b' }}>{cert.issue_date}</div>
-                                </td>
-                                <td>
-                                  <span className={`admin-badge ${isValid ? 'badge-selected' : 'badge-rejected'}`}>
-                                    {isValid ? 'VERIFIED VALID' : 'REVOKED'}
-                                  </span>
-                                </td>
-                                <td>
-                                  <a 
-                                    href={`#${cert.verification_url}`} 
-                                    target="_blank" 
-                                    rel="noreferrer"
-                                    className="action-pill-btn action-view"
-                                    style={{ fontSize: '0.72rem', padding: '3px 8px' }}
-                                  >
-                                    <ExternalLink size={11} />
-                                    <span>Verify URL</span>
-                                  </a>
-                                </td>
-                                <td>
-                                  <div className="table-actions-cell" style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
-                                    <button 
-                                      type="button" 
-                                      onClick={() => handleDownloadIssuedPdf(cert.id, cert.certificate_id, cert.student_name)}
-                                      className="action-pill-btn action-email"
-                                      style={{ fontSize: '0.72rem', padding: '3px 8px' }}
-                                      title="Download PDF"
-                                    >
-                                      <Download size={11} />
-                                      <span>PDF</span>
-                                    </button>
-                                    <button 
-                                      type="button" 
-                                      onClick={() => handleOpenEditCertificate(cert)}
-                                      className="action-pill-btn action-edit"
-                                      style={{ fontSize: '0.72rem', padding: '3px 8px' }}
-                                      title="Update Certificate Record"
-                                    >
-                                      <Pencil size={11} />
-                                      <span>Update</span>
-                                    </button>
-                                    <button 
-                                      type="button" 
-                                      onClick={() => handleDeleteCertificate(cert.id, cert.certificate_id)}
-                                      className="action-pill-btn action-delete"
-                                      style={{ fontSize: '0.72rem', padding: '3px 8px' }}
-                                      title="Delete Certificate Record"
-                                    >
-                                      <Trash2 size={11} />
-                                      <span>Delete</span>
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })
-                      ) : (
-                        <tr>
-                          <td colSpan="7" style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
-                            No certificates issued yet. Complete an intern's workflow to generate one!
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
-            {/* TAB: EVENT REGISTRATIONS */}
-            {activeTab === 'event_registrations' && (
-              <div className="admin-table-card">
-                <div className="admin-table-responsive">
-                  <table className="admin-data-table">
-                    <thead>
-                      <tr>
-                        <th>Registration Ref</th>
-                        <th>Attendee Name & Contact</th>
-                        <th>College / Organization</th>
-                        <th>Registered Event</th>
-                        <th>Status</th>
-                        <th>Registered On</th>
-                        <th>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredEventRegs.length > 0 ? (
-                        filteredEventRegs.map((reg) => (
-                          <tr key={reg.id}>
-                            <td>
-                              <strong style={{ color: '#0284c7', fontSize: '0.82rem' }}>
-                                {reg.registration_no}
-                              </strong>
-                            </td>
-                            <td>
-                              <div className="candidate-name-cell">{reg.name}</div>
-                              <div className="candidate-contact-sub">
-                                {reg.email} • {reg.phone}
-                              </div>
-                            </td>
-                            <td>
-                              <div style={{ fontWeight: 500, fontSize: '0.85rem' }}>{reg.college}</div>
-                              {reg.year && <div className="candidate-contact-sub">{reg.year}</div>}
-                            </td>
-                            <td>
-                              <span className="admin-badge badge-tech" style={{ background: '#e0f2fe', color: '#0369a1' }}>
-                                {reg.event_title}
-                              </span>
-                            </td>
-                            <td>
-                              <select 
-                                value={reg.status || 'Confirmed'}
-                                onChange={(e) => handleUpdateEventRegStatus(reg.id, e.target.value)}
-                                style={{
-                                  padding: '5px 10px',
-                                  borderRadius: '8px',
-                                  fontSize: '0.75rem',
-                                  fontWeight: 700,
-                                  border: '1px solid rgba(0,0,0,0.1)',
-                                  background: (reg.status === 'Confirmed' || reg.status === 'Attended') ? '#dcfce7' : (reg.status === 'Waitlist') ? '#fef9c3' : '#fee2e2',
-                                  color: (reg.status === 'Confirmed' || reg.status === 'Attended') ? '#15803d' : (reg.status === 'Waitlist') ? '#a16207' : '#b91c1c',
-                                  cursor: 'pointer'
-                                }}
-                              >
-                                <option value="Confirmed">✅ Confirmed</option>
-                                <option value="Waitlist">⏳ Waitlist</option>
-                                <option value="Attended">🎓 Attended</option>
-                                <option value="Cancelled">❌ Cancelled</option>
-                              </select>
-                            </td>
-                            <td style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                              {reg.created_at || 'Recently'}
-                            </td>
-                            <td>
-                              <div className="table-actions-cell">
-                                {reg.phone && (
-                                  <a 
-                                    href={`https://wa.me/91${reg.phone.replace(/[^0-9]/g, '')}?text=Hi ${encodeURIComponent(reg.name)}, regarding your registration for ${encodeURIComponent(reg.event_title)} at Wingroo Technologies:`} 
-                                    target="_blank" 
-                                    rel="noopener noreferrer"
-                                    className="action-pill-btn action-whatsapp"
-                                    title="WhatsApp Attendee"
-                                  >
-                                    <span>WhatsApp</span>
-                                  </a>
-                                )}
-                                <a 
-                                  href={`mailto:${reg.email}?subject=Wingroo Technologies - Registration for ${encodeURIComponent(reg.event_title)}`}
-                                  className="action-pill-btn action-email"
-                                  title="Send Email"
-                                >
-                                  <Mail size={13} />
-                                </a>
-                                <button 
-                                  onClick={(e) => handleDeleteEventReg(reg.id, e)}
-                                  className="action-pill-btn action-delete"
-                                  title="Delete Registration"
-                                >
-                                  <Trash2 size={13} />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))
-                      ) : (
-                        <tr>
-                          <td colSpan="7">
-                            <div className="admin-empty-state">
-                              <CalendarCheck className="admin-empty-icon" />
-                              <p>No event registrations found.</p>
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
-
-            {/* TAB 3: MANAGE PORTFOLIO (POST & MANAGE) */}
+            {/* TAB 2: PORTFOLIO POSTINGS */}
             {activeTab === 'projects' && (
               <div>
-                {/* Add New Project Form */}
                 <div className="admin-post-form-card">
                   <div className="admin-form-header">
                     <h4 className="admin-form-title">
@@ -2473,9 +1343,9 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                   <form onSubmit={handlePostProject} className="admin-form-grid">
                     <div className="admin-form-field">
                       <label className="admin-form-label">Project Name / Brand Title *</label>
-                      <input 
-                        type="text" 
-                        required 
+                      <input
+                        type="text"
+                        required
                         placeholder="e.g. AGRIFLOW, PAYROLL AI"
                         value={newProject.title}
                         onChange={(e) => setNewProject({ ...newProject, title: e.target.value })}
@@ -2485,8 +1355,8 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field">
                       <label className="admin-form-label">Main Heading / Tagline</label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         placeholder="e.g. Next-Gen Smart Agricultural Platform."
                         value={newProject.heading}
                         onChange={(e) => setNewProject({ ...newProject, heading: e.target.value })}
@@ -2496,7 +1366,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field">
                       <label className="admin-form-label">Category</label>
-                      <select 
+                      <select
                         value={newProject.category}
                         onChange={(e) => setNewProject({ ...newProject, category: e.target.value })}
                         className="admin-select"
@@ -2512,7 +1382,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field">
                       <label className="admin-form-label">Theme Color Accent</label>
-                      <select 
+                      <select
                         value={newProject.themeColor}
                         onChange={(e) => setNewProject({ ...newProject, themeColor: e.target.value })}
                         className="admin-select"
@@ -2528,8 +1398,8 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field">
                       <label className="admin-form-label">Feature Tags (comma separated)</label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         placeholder="e.g. Cloud Sync, Modern UI, AI Insights, Realtime Analytics"
                         value={newProject.tags}
                         onChange={(e) => setNewProject({ ...newProject, tags: e.target.value })}
@@ -2539,12 +1409,12 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field">
                       <label className="admin-form-label">Project Tag / Showcase Type</label>
-                      <select 
+                      <select
                         value={newProject.tag}
                         onChange={(e) => {
                           const val = e.target.value;
-                          setNewProject({ 
-                            ...newProject, 
+                          setNewProject({
+                            ...newProject,
                             tag: val,
                             demoUrl: val === "Our Candidates' Work" ? "" : newProject.demoUrl
                           });
@@ -2560,10 +1430,10 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     {newProject.tag === "Our Candidates' Work" ? (
                       <div className="admin-form-field" style={{ gridColumn: 'span 2' }}>
-                        <div style={{ 
-                          background: 'rgba(245, 158, 11, 0.08)', 
-                          border: '1px dashed rgba(245, 158, 11, 0.35)', 
-                          borderRadius: '10px', 
+                        <div style={{
+                          background: 'rgba(245, 158, 11, 0.08)',
+                          border: '1px dashed rgba(245, 158, 11, 0.35)',
+                          borderRadius: '10px',
                           padding: '12px 16px',
                           display: 'flex',
                           alignItems: 'center',
@@ -2580,8 +1450,8 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                     ) : (
                       <div className="admin-form-field">
                         <label className="admin-form-label">Live Platform / Demo URL (Optional)</label>
-                        <input 
-                          type="url" 
+                        <input
+                          type="url"
                           placeholder="https://..."
                           value={newProject.demoUrl}
                           onChange={(e) => setNewProject({ ...newProject, demoUrl: e.target.value })}
@@ -2590,20 +1460,19 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                       </div>
                     )}
 
-                    {/* PICTURE OR VIDEO UPLOAD FIELD */}
                     <div className="admin-form-field admin-form-full">
                       <label className="admin-form-label">Project Media (Upload Picture or Video)</label>
                       <div className="admin-media-type-pills">
-                        <button 
-                          type="button" 
+                        <button
+                          type="button"
                           className={`media-pill-btn ${newProject.mediaType === 'image' ? 'active' : ''}`}
                           onClick={() => setNewProject({ ...newProject, mediaType: 'image' })}
                         >
                           <ImageIcon size={14} />
                           <span>Picture / Screenshot</span>
                         </button>
-                        <button 
-                          type="button" 
+                        <button
+                          type="button"
                           className={`media-pill-btn ${newProject.mediaType === 'video' ? 'active' : ''}`}
                           onClick={() => setNewProject({ ...newProject, mediaType: 'video' })}
                         >
@@ -2616,12 +1485,12 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                         <label className="admin-file-upload-label">
                           <Upload size={18} style={{ color: '#4f46e5' }} />
                           <span>
-                            {projectUploading 
-                              ? 'Uploading to server...' 
+                            {projectUploading
+                              ? 'Uploading to server...'
                               : `Click to Browse & Upload ${newProject.mediaType === 'video' ? 'Video File' : 'Picture File'}`}
                           </span>
-                          <input 
-                            type="file" 
+                          <input
+                            type="file"
                             accept={newProject.mediaType === 'video' ? "video/*" : "image/*"}
                             onChange={handleProjectFileUpload}
                             className="admin-file-hidden-input"
@@ -2631,8 +1500,8 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                       </div>
 
                       <div style={{ marginTop: '8px' }}>
-                        <input 
-                          type="url" 
+                        <input
+                          type="url"
                           placeholder={newProject.mediaType === 'video' ? "Or paste Video / Google Drive URL (https://...)" : "Or paste Picture / Google Drive URL (https://...)"}
                           value={newProject.mediaType === 'video' ? newProject.videoUrl : newProject.image}
                           onChange={(e) => {
@@ -2647,13 +1516,12 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                         />
                       </div>
 
-                      {/* Live Media Preview Box */}
                       {newProject.videoUrl ? (
                         <div className="admin-media-preview-box">
                           <video src={newProject.videoUrl} controls className="admin-preview-video" />
-                          <button 
-                            type="button" 
-                            onClick={() => setNewProject({ ...newProject, videoUrl: '' })} 
+                          <button
+                            type="button"
+                            onClick={() => setNewProject({ ...newProject, videoUrl: '' })}
                             className="admin-remove-media-btn"
                             title="Remove Video"
                           >
@@ -2663,9 +1531,9 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                       ) : newProject.image ? (
                         <div className="admin-media-preview-box">
                           <img src={newProject.image} alt="Preview" className="admin-preview-img" />
-                          <button 
-                            type="button" 
-                            onClick={() => setNewProject({ ...newProject, image: '' })} 
+                          <button
+                            type="button"
+                            onClick={() => setNewProject({ ...newProject, image: '' })}
                             className="admin-remove-media-btn"
                             title="Remove Image"
                           >
@@ -2677,7 +1545,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field admin-form-full">
                       <label className="admin-form-label">Project Description *</label>
-                      <textarea 
+                      <textarea
                         required
                         rows="3"
                         placeholder="Describe the problem, architectural approach, and how it impacts end-users..."
@@ -2696,7 +1564,6 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                   </form>
                 </div>
 
-                {/* Current Active Projects List */}
                 <div className="admin-table-card">
                   <div className="admin-table-responsive">
                     <table className="admin-data-table">
@@ -2720,9 +1587,9 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                                   <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: p.themeColor || '#4f46e5' }} />
                                   {p.title}
                                   {p.videoUrl ? (
-                                    <span style={{ fontSize: '0.7rem', background: '#e0e7ff', color: '#4338ca', padding: '1px 6px', borderRadius: '4px' }}>🎥 Video</span>
+                                    <span style={{ fontSize: '0.7rem', background: '#e0e7ff', color: '#4338ca', padding: '1px 6px', borderRadius: '4px' }}>Video</span>
                                   ) : p.image ? (
-                                    <span style={{ fontSize: '0.7rem', background: '#ecfdf5', color: '#047857', padding: '1px 6px', borderRadius: '4px' }}>🖼️ Image</span>
+                                    <span style={{ fontSize: '0.7rem', background: '#ecfdf5', color: '#047857', padding: '1px 6px', borderRadius: '4px' }}>Image</span>
                                   ) : null}
                                 </div>
                                 <div className="candidate-contact-sub">{p.heading}</div>
@@ -2759,7 +1626,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                                 )}
                               </td>
                               <td>
-                                <button 
+                                <button
                                   onClick={(e) => handleDeleteProject(p.id, e)}
                                   className="action-pill-btn action-delete"
                                   title="Delete Project"
@@ -2784,10 +1651,9 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
               </div>
             )}
 
-            {/* TAB 4: MANAGE EVENTS (POST & MANAGE) */}
+            {/* TAB 3: EVENTS POSTINGS */}
             {activeTab === 'events' && (
               <div>
-                {/* Add New Event Form */}
                 <div className="admin-post-form-card">
                   <div className="admin-form-header">
                     <h4 className="admin-form-title">
@@ -2805,9 +1671,9 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                   <form onSubmit={handlePostEvent} className="admin-form-grid">
                     <div className="admin-form-field">
                       <label className="admin-form-label">Event Title *</label>
-                      <input 
-                        type="text" 
-                        required 
+                      <input
+                        type="text"
+                        required
                         placeholder="e.g. AI & Cloud Workshop 2026, Full-Stack Hackathon"
                         value={newEvent.title}
                         onChange={(e) => setNewEvent({ ...newEvent, title: e.target.value })}
@@ -2817,8 +1683,8 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field">
                       <label className="admin-form-label">Tagline</label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         placeholder="e.g. Build What's Next in AI & Cloud."
                         value={newEvent.tagline}
                         onChange={(e) => setNewEvent({ ...newEvent, tagline: e.target.value })}
@@ -2828,7 +1694,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field">
                       <label className="admin-form-label">Badge / Event Type</label>
-                      <select 
+                      <select
                         value={newEvent.badge}
                         onChange={(e) => setNewEvent({ ...newEvent, badge: e.target.value })}
                         className="admin-select"
@@ -2843,8 +1709,8 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field">
                       <label className="admin-form-label">Event Date / Schedule</label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         placeholder="e.g. Saturday, October 24, 2026 or Bi-Weekly"
                         value={newEvent.event_date}
                         onChange={(e) => setNewEvent({ ...newEvent, event_date: e.target.value })}
@@ -2854,8 +1720,8 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field admin-form-full">
                       <label className="admin-form-label">Venue / Location</label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         placeholder="e.g. Wingroo Innovation Hub, Coimbatore & Live Stream"
                         value={newEvent.location}
                         onChange={(e) => setNewEvent({ ...newEvent, location: e.target.value })}
@@ -2863,15 +1729,14 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                       />
                     </div>
 
-                    {/* POSTER UPLOAD FIELD FOR EVENTS */}
                     <div className="admin-form-field admin-form-full">
                       <label className="admin-form-label">Event Poster Image (Upload or Paste URL)</label>
                       <div className="admin-file-upload-box">
                         <label className="admin-file-upload-label">
                           <Upload size={18} style={{ color: '#4f46e5' }} />
                           <span>{eventUploading ? 'Uploading poster...' : 'Click to Upload Event Poster Image (PNG, JPG, WebP)'}</span>
-                          <input 
-                            type="file" 
+                          <input
+                            type="file"
                             accept="image/*"
                             onChange={handleEventPosterUpload}
                             className="admin-file-hidden-input"
@@ -2881,8 +1746,8 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                       </div>
 
                       <div style={{ marginTop: '8px' }}>
-                        <input 
-                          type="url" 
+                        <input
+                          type="url"
                           placeholder="Or paste Poster Image / Google Drive URL (https://...)"
                           value={newEvent.poster_url}
                           onChange={(e) => setNewEvent({ ...newEvent, poster_url: formatMediaUrl(e.target.value, 'image') })}
@@ -2893,9 +1758,9 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                       {newEvent.poster_url && (
                         <div className="admin-media-preview-box">
                           <img src={newEvent.poster_url} alt="Poster Preview" className="admin-preview-img" />
-                          <button 
-                            type="button" 
-                            onClick={() => setNewEvent({ ...newEvent, poster_url: '' })} 
+                          <button
+                            type="button"
+                            onClick={() => setNewEvent({ ...newEvent, poster_url: '' })}
                             className="admin-remove-media-btn"
                             title="Remove Poster"
                           >
@@ -2907,7 +1772,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field admin-form-full">
                       <label className="admin-form-label">Event Description *</label>
-                      <textarea 
+                      <textarea
                         required
                         rows="3"
                         placeholder="Detailed overview of what participants will learn, build, or experience..."
@@ -2926,7 +1791,6 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                   </form>
                 </div>
 
-                {/* Current Active Events List */}
                 <div className="admin-table-card">
                   <div className="admin-table-responsive">
                     <table className="admin-data-table">
@@ -2962,7 +1826,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                               <td style={{ fontSize: '0.85rem' }}>{ev.event_date}</td>
                               <td style={{ fontSize: '0.82rem', color: '#64748b' }}>{ev.location}</td>
                               <td>
-                                <button 
+                                <button
                                   onClick={(e) => handleDeleteEvent(ev.id, e)}
                                   className="action-pill-btn action-delete"
                                   title="Delete Event"
@@ -2987,10 +1851,9 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
               </div>
             )}
 
-            {/* TAB: COLLEGE INTERNSHIP POSTINGS (CREATED & MANAGED BY ADMIN) */}
+            {/* TAB 4: COLLEGE INTERNSHIP POSTINGS */}
             {activeTab === 'college_internships' && (
               <div className="admin-tab-content">
-                {/* Post New College Internship Card */}
                 <div className="admin-form-card">
                   <div className="admin-form-header">
                     <div className="admin-form-icon-wrap" style={{ background: '#ecfdf5', color: '#059669' }}>
@@ -3014,9 +1877,9 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                   <form onSubmit={handlePostCollegeInternship} className="admin-form-grid">
                     <div className="admin-form-field admin-form-full">
                       <label className="admin-form-label">Internship Cohort Title *</label>
-                      <input 
+                      <input
                         required
-                        type="text" 
+                        type="text"
                         placeholder="e.g. Full Stack Web & Cloud Cohort (15–20 Days) or Winter AI Fellowship"
                         value={newCollegeInternship.title}
                         onChange={(e) => setNewCollegeInternship({ ...newCollegeInternship, title: e.target.value })}
@@ -3026,7 +1889,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field">
                       <label className="admin-form-label">Technology Domain *</label>
-                      <select 
+                      <select
                         value={newCollegeInternship.domain}
                         onChange={(e) => setNewCollegeInternship({ ...newCollegeInternship, domain: e.target.value })}
                         className="admin-select"
@@ -3044,7 +1907,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field">
                       <label className="admin-form-label">Program Type</label>
-                      <select 
+                      <select
                         value={newCollegeInternship.internship_type}
                         onChange={(e) => setNewCollegeInternship({ ...newCollegeInternship, internship_type: e.target.value })}
                         className="admin-select"
@@ -3056,8 +1919,8 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field">
                       <label className="admin-form-label">Duration</label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         placeholder="e.g. 15 – 20 Days or 30 Days"
                         value={newCollegeInternship.duration}
                         onChange={(e) => setNewCollegeInternship({ ...newCollegeInternship, duration: e.target.value })}
@@ -3067,7 +1930,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field">
                       <label className="admin-form-label">Badge / Highlight</label>
-                      <select 
+                      <select
                         value={newCollegeInternship.badge}
                         onChange={(e) => setNewCollegeInternship({ ...newCollegeInternship, badge: e.target.value })}
                         className="admin-select"
@@ -3083,8 +1946,8 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field">
                       <label className="admin-form-label">Delivery Mode</label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         placeholder="e.g. Hybrid (Coimbatore / Virtual) or Offline Campus"
                         value={newCollegeInternship.mode}
                         onChange={(e) => setNewCollegeInternship({ ...newCollegeInternship, mode: e.target.value })}
@@ -3094,8 +1957,8 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field">
                       <label className="admin-form-label">Scholarship / Fee Waiver</label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         placeholder="e.g. Up to 100% Fee Waiver or 50% Merit Grant"
                         value={newCollegeInternship.stipend_or_scholarship}
                         onChange={(e) => setNewCollegeInternship({ ...newCollegeInternship, stipend_or_scholarship: e.target.value })}
@@ -3105,8 +1968,8 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field admin-form-full">
                       <label className="admin-form-label">Timetable Schedule Hours</label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         placeholder="e.g. Mon – Fri (09:30 AM – 04:30 PM): Morning Lecture + Afternoon Lab"
                         value={newCollegeInternship.schedule_info}
                         onChange={(e) => setNewCollegeInternship({ ...newCollegeInternship, schedule_info: e.target.value })}
@@ -3114,15 +1977,14 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                       />
                     </div>
 
-                    {/* POSTER UPLOAD FIELD FOR INTERNSHIP */}
                     <div className="admin-form-field admin-form-full">
                       <label className="admin-form-label">Internship Poster / Banner Image (Upload or Paste URL)</label>
                       <div className="admin-file-upload-box">
                         <label className="admin-file-upload-label">
                           <Upload size={18} style={{ color: '#059669' }} />
                           <span>{collegeInternshipUploading ? 'Uploading poster...' : 'Click to Upload Internship Poster (PNG, JPG, WebP)'}</span>
-                          <input 
-                            type="file" 
+                          <input
+                            type="file"
                             accept="image/*"
                             onChange={handleCollegeInternshipPosterUpload}
                             className="admin-file-hidden-input"
@@ -3132,8 +1994,8 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                       </div>
 
                       <div style={{ marginTop: '8px' }}>
-                        <input 
-                          type="url" 
+                        <input
+                          type="url"
                           placeholder="Or paste Poster Image / Google Drive URL (https://...)"
                           value={newCollegeInternship.poster_url}
                           onChange={(e) => setNewCollegeInternship({ ...newCollegeInternship, poster_url: formatMediaUrl(e.target.value, 'image') })}
@@ -3144,9 +2006,9 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                       {newCollegeInternship.poster_url && (
                         <div className="admin-media-preview-box">
                           <img src={newCollegeInternship.poster_url} alt="Poster Preview" className="admin-preview-img" />
-                          <button 
-                            type="button" 
-                            onClick={() => setNewCollegeInternship({ ...newCollegeInternship, poster_url: '' })} 
+                          <button
+                            type="button"
+                            onClick={() => setNewCollegeInternship({ ...newCollegeInternship, poster_url: '' })}
                             className="admin-remove-media-btn"
                             title="Remove Poster"
                           >
@@ -3158,7 +2020,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field admin-form-full">
                       <label className="admin-form-label">Program Overview & Description *</label>
-                      <textarea 
+                      <textarea
                         required
                         rows="3"
                         placeholder="Clear overview of what students will learn, hands-on tasks, and real-world tools..."
@@ -3170,8 +2032,8 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
                     <div className="admin-form-field admin-form-full">
                       <label className="admin-form-label">Key Highlights / Syllabus Topics (Comma-separated)</label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         placeholder="e.g. React 19 Component Architecture, RESTful APIs, MySQL Database, Cloud Deployment, Verified Certificate & GitHub Proof"
                         value={newCollegeInternship.highlights}
                         onChange={(e) => setNewCollegeInternship({ ...newCollegeInternship, highlights: e.target.value })}
@@ -3188,7 +2050,6 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                   </form>
                 </div>
 
-                {/* Current Active College Internships List */}
                 <div className="admin-table-card">
                   <div className="admin-table-header-row" style={{ padding: '16px 20px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#1e293b' }}>
@@ -3249,7 +2110,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                                 {ci.stipend_or_scholarship}
                               </td>
                               <td>
-                                <button 
+                                <button
                                   onClick={(e) => handleDeleteCollegeInternship(ci.id, e)}
                                   className="action-pill-btn action-delete"
                                   title="Delete College Internship Posting"
@@ -3273,521 +2134,6 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                 </div>
               </div>
             )}
-          </div>
-        )}
-
-        {/* Detailed Item Modal (Drawer for Contacts / Internships) */}
-        {selectedItem && (
-          <div className="detail-overlay" onClick={() => setSelectedItem(null)}>
-            <div className="detail-card" onClick={(e) => e.stopPropagation()}>
-              <div className="detail-header">
-                <div>
-                  <h4 className="detail-title">
-                    {selectedType === 'contact' ? 'Contact Inquiry' : 'Internship Application'} #{selectedItem.id}
-                  </h4>
-                  <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                    Received: {selectedItem.created_at || 'Recent'}
-                  </span>
-                </div>
-                <button 
-                  onClick={() => setSelectedItem(null)} 
-                  className="admin-icon-btn admin-close-btn"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <div className="detail-body">
-                <div className="detail-row">
-                  <span className="detail-row-label">Full Name</span>
-                  <span className="detail-row-value" style={{ fontWeight: 600 }}>{selectedItem.name}</span>
-                </div>
-
-                <div className="detail-row">
-                  <span className="detail-row-label">Email Address</span>
-                  <span className="detail-row-value">{selectedItem.email}</span>
-                </div>
-
-                <div className="detail-row">
-                  <span className="detail-row-label">Phone Number</span>
-                  <span className="detail-row-value">{selectedItem.phone || 'N/A'}</span>
-                </div>
-
-                {selectedType === 'contact' ? (
-                  <>
-                    <div className="detail-row">
-                      <span className="detail-row-label">Subject</span>
-                      <span className="detail-row-value">{selectedItem.subject}</span>
-                    </div>
-                    <div className="detail-row">
-                      <span className="detail-row-label">Full Message</span>
-                      <div className="detail-message-box">{selectedItem.message}</div>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="detail-row">
-                      <span className="detail-row-label">College / University</span>
-                      <span className="detail-row-value">{selectedItem.college}</span>
-                    </div>
-                    <div className="detail-row">
-                      <span className="detail-row-label">Degree & Year</span>
-                      <span className="detail-row-value">{selectedItem.course} — {selectedItem.year}</span>
-                    </div>
-                    <div className="detail-row">
-                      <span className="detail-row-label">Internship Track</span>
-                      <span className="detail-row-value">{selectedItem.internship_type}</span>
-                    </div>
-                    <div className="detail-row">
-                      <span className="detail-row-label">Domain / Technology</span>
-                      <span className="detail-row-value" style={{ color: '#4f46e5', fontWeight: 600 }}>
-                        {selectedItem.technology}
-                      </span>
-                    </div>
-                    {selectedItem.message && (
-                      <div className="detail-row">
-                        <span className="detail-row-label">Candidate Goals / Message</span>
-                        <div className="detail-message-box">{selectedItem.message}</div>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-
-              <div className="detail-actions-footer">
-                {selectedItem.phone && (
-                  <a 
-                    href={`https://wa.me/91${selectedItem.phone.replace(/[^0-9]/g, '')}`} 
-                    target="_blank" 
-                    rel="noopener noreferrer"
-                    className="action-pill-btn action-whatsapp"
-                    style={{ padding: '8px 16px', fontSize: '0.85rem' }}
-                  >
-                    <span>Connect on WhatsApp</span>
-                  </a>
-                )}
-                <a 
-                  href={`mailto:${selectedItem.email}`}
-                  className="action-pill-btn action-email"
-                  style={{ padding: '8px 16px', fontSize: '0.85rem' }}
-                >
-                  <Mail size={15} />
-                  <span>Send Direct Email</span>
-                </a>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* MODAL: CERTIFICATE PDF PREVIEW */}
-        {certPreviewBlobUrl && (
-          <div className="modal-overlay" onClick={() => setCertPreviewBlobUrl(null)}>
-            <div className="modal-content" style={{ maxWidth: '900px', width: '95vw', height: '90vh', display: 'flex', flexDirection: 'column', padding: '16px' }} onClick={(e) => e.stopPropagation()}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#1e293b' }}>
-                  Official Certificate PDF Preview (Draft / Watermarked)
-                </h3>
-                <button 
-                  type="button" 
-                  onClick={() => setCertPreviewBlobUrl(null)} 
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '1.2rem', color: '#64748b' }}
-                >
-                  <X size={20} />
-                </button>
-              </div>
-              <div style={{ flex: 1, minHeight: 0 }}>
-                <iframe 
-                  src={certPreviewBlobUrl} 
-                  title="Certificate Preview" 
-                  style={{ width: '100%', height: '100%', border: '1px solid #cbd5e1', borderRadius: '8px' }} 
-                />
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* MODAL: STUDENT VERIFICATION DOCUMENTS */}
-        {studentDocModal && (
-          <div className="modal-overlay" onClick={() => setStudentDocModal(null)}>
-            <div className="modal-content" style={{ maxWidth: '650px', width: '95vw', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: '#1e293b' }}>
-                    Verification Documents — {studentDocModal.full_name}
-                  </h3>
-                  <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                    Category: {studentDocModal.category} • College/School: {studentDocModal.institution_name}
-                  </span>
-                </div>
-                <button 
-                  type="button" 
-                  onClick={() => setStudentDocModal(null)} 
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '1.2rem', color: '#64748b' }}
-                >
-                  <X size={20} />
-                </button>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px', maxHeight: '70vh', overflowY: 'auto' }}>
-                <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px', background: '#f8fafc' }}>
-                  <strong style={{ fontSize: '0.85rem', display: 'block', marginBottom: '8px', color: '#334155' }}>
-                    ID Card Document
-                  </strong>
-                  {studentDocModal.id_card_url ? (
-                    <img 
-                      src={studentDocModal.id_card_url} 
-                      alt="ID Card Proof" 
-                      style={{ width: '100%', maxHeight: '280px', objectFit: 'contain', borderRadius: '6px', background: '#fff', border: '1px solid #e2e8f0' }} 
-                    />
-                  ) : (
-                    <div style={{ padding: '30px', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>No ID card uploaded</div>
-                  )}
-                </div>
-                <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px', background: '#f8fafc' }}>
-                  <strong style={{ fontSize: '0.85rem', display: 'block', marginBottom: '8px', color: '#334155' }}>
-                    Live Selfie / Photo
-                  </strong>
-                  {studentDocModal.photo_url ? (
-                    <img 
-                      src={studentDocModal.photo_url} 
-                      alt="Student Selfie" 
-                      style={{ width: '100%', maxHeight: '280px', objectFit: 'contain', borderRadius: '6px', background: '#fff', border: '1px solid #e2e8f0' }} 
-                    />
-                  ) : (
-                    <div style={{ padding: '30px', textAlign: 'center', color: '#94a3b8', fontSize: '0.85rem' }}>No photo uploaded</div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* MODAL: INTERNSHIP END DATE SETTING */}
-        {endDateModal && (
-          <div className="modal-overlay" onClick={() => setEndDateModal(null)}>
-            <div className="modal-content" style={{ maxWidth: '420px', width: '90vw', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#1e293b' }}>
-                  Set Internship End Date
-                </h3>
-                <button 
-                  type="button" 
-                  onClick={() => setEndDateModal(null)} 
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
-                >
-                  <X size={20} />
-                </button>
-              </div>
-              <p style={{ fontSize: '0.82rem', color: '#64748b', marginTop: 0, marginBottom: '14px' }}>
-                Specify the completion date for <strong>{endDateModal.student_name}</strong>'s internship track.
-              </p>
-              <input 
-                type="date" 
-                value={newEndDate} 
-                onChange={(e) => setNewEndDate(e.target.value)} 
-                style={{ width: '100%', padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.9rem', marginBottom: '16px', boxSizing: 'border-box' }}
-              />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-                <button 
-                  type="button" 
-                  onClick={() => setEndDateModal(null)} 
-                  className="admin-login-submit" 
-                  style={{ background: '#f1f5f9', color: '#475569', padding: '8px 16px', fontSize: '0.85rem' }}
-                >
-                  Cancel
-                </button>
-                <button 
-                  type="button" 
-                  onClick={handleSaveEndDate} 
-                  disabled={certActionLoading || !newEndDate} 
-                  className="admin-login-submit" 
-                  style={{ padding: '8px 16px', fontSize: '0.85rem' }}
-                >
-                  {certActionLoading ? 'Saving...' : 'Save End Date'}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* MODAL: EDIT CANDIDATE ACCOUNT */}
-        {editStudentModal && (
-          <div className="modal-overlay" onClick={() => setEditStudentModal(null)}>
-            <div className="modal-content" style={{ maxWidth: '680px', width: '95vw', padding: '24px', maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700, color: '#1e293b' }}>
-                    Update Candidate Account (#{editStudentModal.id})
-                  </h3>
-                  <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                    Edit personal details, academic information, assigned project, and workflow status.
-                  </span>
-                </div>
-                <button 
-                  type="button" 
-                  onClick={() => setEditStudentModal(null)} 
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
-                >
-                  <X size={20} />
-                </button>
-              </div>
-
-              <form onSubmit={handleSaveEditStudent}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px', marginBottom: '18px' }}>
-                  <div className="admin-form-field">
-                    <label className="admin-form-label">Full Name *</label>
-                    <input 
-                      type="text" 
-                      required
-                      value={editStudentForm.full_name || ''} 
-                      onChange={(e) => setEditStudentForm({ ...editStudentForm, full_name: e.target.value })}
-                      className="admin-input"
-                    />
-                  </div>
-
-                  <div className="admin-form-field">
-                    <label className="admin-form-label">Email Address *</label>
-                    <input 
-                      type="email" 
-                      required
-                      value={editStudentForm.email || ''} 
-                      onChange={(e) => setEditStudentForm({ ...editStudentForm, email: e.target.value })}
-                      className="admin-input"
-                    />
-                  </div>
-
-                  <div className="admin-form-field">
-                    <label className="admin-form-label">Mobile Phone Number</label>
-                    <input 
-                      type="tel" 
-                      value={editStudentForm.mobile_number || ''} 
-                      onChange={(e) => setEditStudentForm({ ...editStudentForm, mobile_number: e.target.value })}
-                      className="admin-input"
-                    />
-                  </div>
-
-                  <div className="admin-form-field">
-                    <label className="admin-form-label">Candidate Category</label>
-                    <select 
-                      value={editStudentForm.candidate_type || 'COLLEGE_INTERN'}
-                      onChange={(e) => setEditStudentForm({ ...editStudentForm, candidate_type: e.target.value })}
-                      className="admin-select"
-                    >
-                      <option value="COLLEGE_INTERN">College Intern (B.E, B.Tech, Arts, Science, Diploma)</option>
-                      <option value="SCHOOL_STUDENT">School Student Intern</option>
-                      <option value="COLLEGE_COMPLETED">College Completed / Graduate Candidate</option>
-                      <option value="PROJECT_CLIENT">Project Client Candidate</option>
-                      <option value="INTERNSHIP_EVENT">Internship & Event Candidate</option>
-                    </select>
-                  </div>
-
-                  <div className="admin-form-field">
-                    <label className="admin-form-label">Institution / College Name</label>
-                    <input 
-                      type="text" 
-                      value={editStudentForm.college_name || ''} 
-                      onChange={(e) => setEditStudentForm({ ...editStudentForm, college_name: e.target.value })}
-                      className="admin-input"
-                    />
-                  </div>
-
-                  <div className="admin-form-field">
-                    <label className="admin-form-label">Department / Stream</label>
-                    <input 
-                      type="text" 
-                      value={editStudentForm.department || ''} 
-                      onChange={(e) => setEditStudentForm({ ...editStudentForm, department: e.target.value })}
-                      className="admin-input"
-                    />
-                  </div>
-
-                  <div className="admin-form-field">
-                    <label className="admin-form-label">Course / Degree</label>
-                    <input 
-                      type="text" 
-                      value={editStudentForm.course || ''} 
-                      onChange={(e) => setEditStudentForm({ ...editStudentForm, course: e.target.value })}
-                      className="admin-input"
-                    />
-                  </div>
-
-                  <div className="admin-form-field">
-                    <label className="admin-form-label">Register / Roll Number</label>
-                    <input 
-                      type="text" 
-                      value={editStudentForm.register_number || ''} 
-                      onChange={(e) => setEditStudentForm({ ...editStudentForm, register_number: e.target.value })}
-                      className="admin-input"
-                    />
-                  </div>
-
-                  <div className="admin-form-field admin-form-full">
-                    <label className="admin-form-label">Assigned Project Title</label>
-                    <input 
-                      type="text" 
-                      value={editStudentForm.project_name || ''} 
-                      onChange={(e) => setEditStudentForm({ ...editStudentForm, project_name: e.target.value })}
-                      className="admin-input"
-                    />
-                  </div>
-
-                  <div className="admin-form-field">
-                    <label className="admin-form-label">Internship Workflow Status</label>
-                    <select 
-                      value={editStudentForm.status || 'REGISTERED'}
-                      onChange={(e) => setEditStudentForm({ ...editStudentForm, status: e.target.value })}
-                      className="admin-select"
-                    >
-                      <option value="REGISTERED">Registered</option>
-                      <option value="IN_PROGRESS">In Progress</option>
-                      <option value="COMPLETED">Completed</option>
-                      <option value="CERTIFICATE_ISSUED">Certificate Issued</option>
-                    </select>
-                  </div>
-
-                  <div className="admin-form-field">
-                    <label className="admin-form-label">Start Date</label>
-                    <input 
-                      type="date" 
-                      value={editStudentForm.start_date || ''} 
-                      onChange={(e) => setEditStudentForm({ ...editStudentForm, start_date: e.target.value })}
-                      className="admin-input"
-                    />
-                  </div>
-
-                  <div className="admin-form-field">
-                    <label className="admin-form-label">End Date</label>
-                    <input 
-                      type="date" 
-                      value={editStudentForm.end_date || ''} 
-                      onChange={(e) => setEditStudentForm({ ...editStudentForm, end_date: e.target.value })}
-                      className="admin-input"
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid #e2e8f0', paddingTop: '16px' }}>
-                  <button 
-                    type="button" 
-                    onClick={() => setEditStudentModal(null)} 
-                    style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '8px 18px', fontWeight: 600, cursor: 'pointer' }}
-                  >
-                    Cancel
-                  </button>
-                  <button 
-                    type="submit" 
-                    disabled={editStudentLoading}
-                    style={{ background: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '8px 22px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                  >
-                    {editStudentLoading ? <RefreshCw size={14} className="spin-anim" /> : <Check size={14} />}
-                    <span>{editStudentLoading ? 'Saving...' : 'Update Candidate'}</span>
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {/* MODAL: EDIT CERTIFICATE REGISTRY RECORD */}
-        {editCertModal && (
-          <div className="modal-overlay" onClick={() => setEditCertModal(null)}>
-            <div className="modal-content" style={{ maxWidth: '580px', width: '95vw', padding: '24px' }} onClick={(e) => e.stopPropagation()}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 700, color: '#1e293b' }}>
-                    Update Certificate Record ({editCertModal.certificate_id})
-                  </h3>
-                  <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                    Modify official certificate serial, recipient name, project title, issue date, or validity status.
-                  </span>
-                </div>
-                <button 
-                  type="button" 
-                  onClick={() => setEditCertModal(null)} 
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
-                >
-                  <X size={20} />
-                </button>
-              </div>
-
-              <form onSubmit={handleSaveEditCertificate}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '18px' }}>
-                  <div className="admin-form-field">
-                    <label className="admin-form-label">Certificate Serial ID *</label>
-                    <input 
-                      type="text" 
-                      required
-                      value={editCertForm.certificate_id || ''} 
-                      onChange={(e) => setEditCertForm({ ...editCertForm, certificate_id: e.target.value })}
-                      className="admin-input"
-                      placeholder="e.g. WIN-2026-0007"
-                    />
-                  </div>
-
-                  <div className="admin-form-field">
-                    <label className="admin-form-label">Recipient Student Name *</label>
-                    <input 
-                      type="text" 
-                      required
-                      value={editCertForm.student_name || ''} 
-                      onChange={(e) => setEditCertForm({ ...editCertForm, student_name: e.target.value })}
-                      className="admin-input"
-                    />
-                  </div>
-
-                  <div className="admin-form-field">
-                    <label className="admin-form-label">Project Title</label>
-                    <input 
-                      type="text" 
-                      value={editCertForm.project_name || ''} 
-                      onChange={(e) => setEditCertForm({ ...editCertForm, project_name: e.target.value })}
-                      className="admin-input"
-                    />
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                    <div className="admin-form-field">
-                      <label className="admin-form-label">Official Issue Date</label>
-                      <input 
-                        type="date" 
-                        value={editCertForm.issue_date || ''} 
-                        onChange={(e) => setEditCertForm({ ...editCertForm, issue_date: e.target.value })}
-                        className="admin-input"
-                      />
-                    </div>
-
-                    <div className="admin-form-field">
-                      <label className="admin-form-label">Registry Validity Status</label>
-                      <select 
-                        value={editCertForm.status || 'VALID'}
-                        onChange={(e) => setEditCertForm({ ...editCertForm, status: e.target.value })}
-                        className="admin-select"
-                      >
-                        <option value="VALID">VALID (Verified Authentic)</option>
-                        <option value="REVOKED">REVOKED (Invalidated)</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid #e2e8f0', paddingTop: '16px' }}>
-                  <button 
-                    type="button" 
-                    onClick={() => setEditCertModal(null)} 
-                    style={{ background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '8px 18px', fontWeight: 600, cursor: 'pointer' }}
-                  >
-                    Cancel
-                  </button>
-                  <button 
-                    type="submit" 
-                    disabled={editCertLoading}
-                    style={{ background: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '8px', padding: '8px 22px', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                  >
-                    {editCertLoading ? <RefreshCw size={14} className="spin-anim" /> : <Check size={14} />}
-                    <span>{editCertLoading ? 'Saving...' : 'Update Certificate'}</span>
-                  </button>
-                </div>
-              </form>
-            </div>
           </div>
         )}
       </div>

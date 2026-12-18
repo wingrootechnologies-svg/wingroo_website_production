@@ -70,6 +70,16 @@ def _branch_filter_clause(branch_str):
     return db.or_(*conds)
 
 
+def _candidate_status_priority_expr():
+    status_norm = db.func.upper(db.func.trim(db.func.coalesce(Internship.status, "REGISTERED")))
+    return db.case(
+        (status_norm.in_(["REGISTERED", "PENDING_APPROVAL", "PENDING"]), 1),
+        (status_norm.in_(["IN_PROGRESS", "APPROVED"]), 2),
+        (status_norm.in_(["CERTIFICATE_ISSUED", "COMPLETED"]), 3),
+        else_=4,
+    )
+
+
 def _parse_iso_date(raw):
     if not raw:
         return None
@@ -155,14 +165,9 @@ def _students_list_payload(host_url, enforced_branch=None):
         page = 1
     page_size = 20
 
-    priority_order = db.case(
-        (Internship.status.in_(["REGISTERED", "PENDING_APPROVAL", "PENDING"]), 1),
-        (Internship.status.in_(["IN_PROGRESS", "APPROVED"]), 2),
-        (Internship.status.in_(["CERTIFICATE_ISSUED", "COMPLETED"]), 3),
-        else_=4,
-    )
+    priority_order = _candidate_status_priority_expr()
     users = (
-        query.order_by(priority_order.asc(), User.created_at.desc())
+        query.order_by(priority_order.asc(), User.created_at.desc(), User.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
         .all()
@@ -264,6 +269,10 @@ def student_detail(pk):
                         pass
                 else:
                     internship.end_date = None
+
+            if internship.end_date and internship.start_date and internship.end_date <= internship.start_date:
+                db.session.rollback()
+                return jsonify({"detail": "End date must be after start date."}), 400
 
             # Sync certificate snapshot if already issued
             if internship.certificate:
@@ -806,8 +815,8 @@ def _parse_counseller_end_date(raw_date, start_date_obj):
         parsed = date.fromisoformat(str(raw_date).strip().split("T")[0])
     except ValueError:
         return None, "Invalid End Date format. Use YYYY-MM-DD."
-    if start_date_obj and parsed < start_date_obj:
-        return None, "End Date cannot be earlier than Start Date."
+    if start_date_obj and parsed <= start_date_obj:
+        return None, "End Date must be after Start Date."
     return parsed, None
 
 
@@ -1126,7 +1135,7 @@ def _build_consolidated_report_data():
     elif end_d:
         query = query.filter(db.or_(Internship.end_date == end_d, Internship.start_date == end_d))
 
-    users = query.order_by(User.created_at.desc()).all()
+    users = query.order_by(_candidate_status_priority_expr().asc(), User.created_at.desc(), User.id.desc()).all()
 
     branch_map = {}
     records = []
@@ -1299,21 +1308,38 @@ _LEAD_STATUS_MAP = {
     "new": "NEW",
     "under review": "NEW",
     "confirmed": "NEW",
+    "waitlist": "NEW",
     "website registered": "NEW",
     "follow up": "FOLLOW_UP",
     "followup": "FOLLOW_UP",
     "follow_up": "FOLLOW_UP",
+    "in discussion": "FOLLOW_UP",
+    "proposal sent": "FOLLOW_UP",
+    "in progress": "FOLLOW_UP",
     "not interested": "NOT_INTERESTED",
     "not_interested": "NOT_INTERESTED",
     "not_intersted": "NOT_INTERESTED",
+    "cancelled": "NOT_INTERESTED",
     "converted": "CONVERTED",
+    "completed": "CONVERTED",
+    "attended": "CONVERTED",
 }
 
 _SOURCE_LABELS = {
+    "JOB": "Job Application",
     "INTERNSHIP": "Internship Application",
-    "CONTACT": "Contact / Project Enquiry",
+    "CONTACT": "Contact Enquiry (Internship)",
+    "CLIENT_ENQUIRY": "Project / Client Enquiry",
     "EVENT": "Event Registration",
     "WEBSITE_SIGNUP": "Website Portal Signup",
+}
+
+_TAB_SOURCES = {
+    "JOB": {"JOB"},
+    "INTERNSHIP": {"INTERNSHIP", "WEBSITE_SIGNUP"},
+    "CONTACT": {"CONTACT"},
+    "EVENT": {"EVENT"},
+    "CLIENT_ENQUIRY": {"CLIENT_ENQUIRY"},
 }
 
 
@@ -1322,11 +1348,62 @@ def _norm_lead_status(raw):
     return _LEAD_STATUS_MAP.get(val, "NEW")
 
 
+def _lead_date_iso(raw_dt):
+    s = str(raw_dt or "").strip()
+    if not s:
+        return None
+    date_part = s.split("T")[0].split(" ")[0]
+    return _parse_iso_date(date_part)
+
+
+def _compute_branch_lead_analytics(rows):
+    canonical = {"100ft": "100ft", "hopes": "Hopes", "kuniyamuthur": "Kuniyamuthur"}
+    ordered_keys = ["100ft", "Hopes", "Kuniyamuthur"]
+    buckets = {
+        k: {"branch": k, "total": 0, "new_count": 0, "follow_up_count": 0, "not_interested_count": 0, "converted_count": 0}
+        for k in ordered_keys
+    }
+    for l in rows:
+        raw_b = (l.get("branch") or "100ft").strip() or "100ft"
+        b_name = canonical.get(raw_b.lower(), raw_b)
+        if b_name not in buckets:
+            buckets[b_name] = {"branch": b_name, "total": 0, "new_count": 0, "follow_up_count": 0, "not_interested_count": 0, "converted_count": 0}
+        st = l.get("status") or "NEW"
+        buckets[b_name]["total"] += 1
+        if st == "CONVERTED":
+            buckets[b_name]["converted_count"] += 1
+        elif st == "NOT_INTERESTED":
+            buckets[b_name]["not_interested_count"] += 1
+        elif st == "FOLLOW_UP":
+            buckets[b_name]["follow_up_count"] += 1
+        else:
+            buckets[b_name]["new_count"] += 1
+
+    analytics = []
+    for k in [*ordered_keys, *[bk for bk in buckets.keys() if bk not in ordered_keys]]:
+        b = buckets[k]
+        tot = b["total"]
+        def _pct(n):
+            return round((n * 100.0) / tot, 1) if tot > 0 else 0.0
+        analytics.append({
+            **b,
+            "new_pct": _pct(b["new_count"]),
+            "follow_up_pct": _pct(b["follow_up_count"]),
+            "not_interested_pct": _pct(b["not_interested_count"]),
+            "converted_pct": _pct(b["converted_count"]),
+        })
+    return analytics
+
+
 @cert_admin_bp.route("/api/counseller/leads/", methods=["GET"])
 @cert_admin_bp.route("/api/counseller/leads", methods=["GET"])
+@cert_admin_bp.route("/api/admin/leads/", methods=["GET"])
+@cert_admin_bp.route("/api/admin/leads", methods=["GET"])
 @counseller_required
 def counseller_website_leads():
     from database import get_db_connection
+
+    is_admin = getattr(getattr(g, "current_user", None), "role", "") == "ADMIN"
 
     track_map = {
         (t.source_type, int(t.source_id)): t
@@ -1337,7 +1414,42 @@ def counseller_website_leads():
     conn, _ = get_db_connection()
     try:
         cur = conn.cursor()
-        # 1. Internship applications from main website
+
+        # 1. Job Applications (Careers / Join Our Team) -> Admin JOB tab only
+        if is_admin:
+            try:
+                cur.execute("SELECT * FROM job_applications ORDER BY id DESC")
+                for row in cur.fetchall():
+                    r = dict(row)
+                    sid = int(r["id"])
+                    tr = track_map.get(("JOB", sid))
+                    raw_st = tr.status if tr else _norm_lead_status(r.get("status"))
+                    branch_val = (getattr(tr, "branch", None) if tr else None) or r.get("branch") or "100ft"
+                    leads.append({
+                        "key": f"JOB:{sid}",
+                        "tab": "JOB",
+                        "source_type": "JOB",
+                        "source_label": _SOURCE_LABELS["JOB"],
+                        "source_id": sid,
+                        "reference_no": r.get("application_no") or f"JOB-{sid}",
+                        "name": r.get("name") or "",
+                        "email": r.get("email") or "",
+                        "phone": r.get("phone") or "",
+                        "branch": branch_val,
+                        "college": r.get("experience_level") or "",
+                        "topic": r.get("technologies") or "Job Application",
+                        "message": r.get("message") or "",
+                        "status": raw_st,
+                        "followup_date": tr.followup_date if tr else "",
+                        "notes": tr.notes if tr else (r.get("notes") or ""),
+                        "updated_by": tr.updated_by if tr else "",
+                        "updated_at": tr.updated_at.isoformat() if (tr and tr.updated_at) else None,
+                        "created_at": str(r.get("created_at") or ""),
+                    })
+            except Exception:
+                pass
+
+        # 2. Internship applications from main website -> INTERNSHIP tab
         try:
             cur.execute("SELECT * FROM internship_applications ORDER BY id DESC")
             for row in cur.fetchall():
@@ -1345,8 +1457,10 @@ def counseller_website_leads():
                 sid = int(r["id"])
                 tr = track_map.get(("INTERNSHIP", sid))
                 raw_st = tr.status if tr else _norm_lead_status(r.get("status"))
+                branch_val = (getattr(tr, "branch", None) if tr else None) or r.get("branch") or "100ft"
                 leads.append({
                     "key": f"INTERNSHIP:{sid}",
+                    "tab": "INTERNSHIP",
                     "source_type": "INTERNSHIP",
                     "source_label": _SOURCE_LABELS["INTERNSHIP"],
                     "source_id": sid,
@@ -1354,6 +1468,7 @@ def counseller_website_leads():
                     "name": r.get("name") or "",
                     "email": r.get("email") or "",
                     "phone": r.get("phone") or "",
+                    "branch": branch_val,
                     "college": r.get("college") or "",
                     "topic": " · ".join(x for x in (r.get("internship_type"), r.get("technology"), r.get("course")) if x),
                     "message": r.get("message") or "",
@@ -1367,25 +1482,35 @@ def counseller_website_leads():
         except Exception:
             pass
 
-        # 2. Contact / Project inquiries
+        # 3. Contacts table split cleanly:
+        #    - Subject containing 'internship' -> CONTACT (Counseller + Admin Contact Enquiry tab)
+        #    - Project / Client / other enquiries -> CLIENT_ENQUIRY (Admin Client Enquiry tab only)
         try:
             cur.execute("SELECT * FROM contacts ORDER BY id DESC")
             for row in cur.fetchall():
                 r = dict(row)
                 sid = int(r["id"])
-                tr = track_map.get(("CONTACT", sid))
+                subj = (r.get("subject") or "").strip()
+                is_internship_enquiry = "internship" in subj.lower()
+                if not is_internship_enquiry and not is_admin:
+                    continue
+                src_type = "CONTACT" if is_internship_enquiry else "CLIENT_ENQUIRY"
+                tr = track_map.get((src_type, sid)) or track_map.get(("CONTACT", sid))
                 raw_st = tr.status if tr else _norm_lead_status(r.get("status"))
+                branch_val = (getattr(tr, "branch", None) if tr else None) or r.get("branch") or "100ft"
                 leads.append({
-                    "key": f"CONTACT:{sid}",
-                    "source_type": "CONTACT",
-                    "source_label": _SOURCE_LABELS["CONTACT"],
+                    "key": f"{src_type}:{sid}",
+                    "tab": src_type,
+                    "source_type": src_type,
+                    "source_label": _SOURCE_LABELS[src_type],
                     "source_id": sid,
                     "reference_no": f"PRJ-{sid}",
                     "name": r.get("name") or "",
                     "email": r.get("email") or "",
                     "phone": r.get("phone") or "",
+                    "branch": branch_val,
                     "college": "",
-                    "topic": r.get("subject") or "Contact Enquiry",
+                    "topic": subj or ("Internship Inquiry" if is_internship_enquiry else "Project Inquiry"),
                     "message": r.get("message") or "",
                     "status": raw_st,
                     "followup_date": tr.followup_date if tr else "",
@@ -1397,7 +1522,7 @@ def counseller_website_leads():
         except Exception:
             pass
 
-        # 3. Event registrations
+        # 4. Event registrations -> EVENT tab
         try:
             cur.execute("SELECT * FROM event_registrations ORDER BY id DESC")
             for row in cur.fetchall():
@@ -1405,8 +1530,10 @@ def counseller_website_leads():
                 sid = int(r["id"])
                 tr = track_map.get(("EVENT", sid))
                 raw_st = tr.status if tr else _norm_lead_status(r.get("status"))
+                branch_val = (getattr(tr, "branch", None) if tr else None) or r.get("branch") or "100ft"
                 leads.append({
                     "key": f"EVENT:{sid}",
+                    "tab": "EVENT",
                     "source_type": "EVENT",
                     "source_label": _SOURCE_LABELS["EVENT"],
                     "source_id": sid,
@@ -1414,6 +1541,7 @@ def counseller_website_leads():
                     "name": r.get("name") or "",
                     "email": r.get("email") or "",
                     "phone": r.get("phone") or "",
+                    "branch": branch_val,
                     "college": r.get("college") or "",
                     "topic": r.get("event_title") or "Event Registration",
                     "message": r.get("notes") or "",
@@ -1429,13 +1557,15 @@ def counseller_website_leads():
     finally:
         conn.close()
 
-    # 4. Main website portal signups (role == 'WEBSITE')
+    # 5. Main website portal signups (role == 'WEBSITE') -> INTERNSHIP tab
     web_users = User.query.filter_by(role="WEBSITE").order_by(User.created_at.desc()).all()
     for wu in web_users:
         tr = track_map.get(("WEBSITE_SIGNUP", wu.id))
         raw_st = tr.status if tr else "NEW"
+        branch_val = (getattr(tr, "branch", None) if tr else None) or getattr(wu, "branch", None) or "100ft"
         leads.append({
             "key": f"WEBSITE_SIGNUP:{wu.id}",
+            "tab": "INTERNSHIP",
             "source_type": "WEBSITE_SIGNUP",
             "source_label": _SOURCE_LABELS["WEBSITE_SIGNUP"],
             "source_id": wu.id,
@@ -1443,9 +1573,10 @@ def counseller_website_leads():
             "name": wu.full_name or "",
             "email": wu.email or "",
             "phone": getattr(wu, "phone", None) or "",
+            "branch": branch_val,
             "college": "",
             "topic": "Website Portal Signup",
-            "message": f"Branch: {getattr(wu, 'branch', None) or '100ft'}",
+            "message": f"Branch: {branch_val}",
             "status": raw_st,
             "followup_date": tr.followup_date if tr else "",
             "notes": tr.notes if tr else "",
@@ -1454,24 +1585,65 @@ def counseller_website_leads():
             "created_at": wu.created_at.isoformat() if wu.created_at else "",
         })
 
-    # Compute summary counts before filters
-    counts = {
-        "total": len(leads),
-        "new": sum(1 for l in leads if l["status"] == "NEW"),
-        "follow_up": sum(1 for l in leads if l["status"] == "FOLLOW_UP"),
-        "not_interested": sum(1 for l in leads if l["status"] == "NOT_INTERESTED"),
-        "converted": sum(1 for l in leads if l["status"] == "CONVERTED"),
+    # Per-tab counts and overall counts before filters
+    tab_counts = {
+        "ALL": len(leads),
+        "INTERNSHIP": sum(1 for l in leads if l["tab"] == "INTERNSHIP"),
+        "CONTACT": sum(1 for l in leads if l["tab"] == "CONTACT"),
+        "EVENT": sum(1 for l in leads if l["tab"] == "EVENT"),
     }
+    if is_admin:
+        tab_counts["JOB"] = sum(1 for l in leads if l["tab"] == "JOB")
+        tab_counts["CLIENT_ENQUIRY"] = sum(1 for l in leads if l["tab"] == "CLIENT_ENQUIRY")
 
-    search_q = (request.args.get("search") or "").strip().lower()
+    tab_filter = (request.args.get("tab") or "").strip().upper()
     src_filter = (request.args.get("source_type") or "").strip().upper()
     st_filter = (request.args.get("status") or "").strip().upper()
+    branch_filter = (request.args.get("branch") or "").strip()
+    search_q = (request.args.get("search") or "").strip().lower()
+    start_d = _parse_iso_date(request.args.get("start_date", ""))
+    end_d = _parse_iso_date(request.args.get("end_date", ""))
 
-    filtered = leads
-    if src_filter:
-        filtered = [l for l in filtered if l["source_type"] == src_filter]
+    scoped = leads
+    if tab_filter and tab_filter != "ALL":
+        scoped = [l for l in scoped if l["tab"] == tab_filter]
+    elif src_filter:
+        allowed_src = _TAB_SOURCES.get(src_filter, {src_filter})
+        scoped = [l for l in scoped if l["source_type"] in allowed_src]
+
+    counts = {
+        "total": len(scoped),
+        "new": sum(1 for l in scoped if l["status"] == "NEW"),
+        "follow_up": sum(1 for l in scoped if l["status"] == "FOLLOW_UP"),
+        "not_interested": sum(1 for l in scoped if l["status"] == "NOT_INTERESTED"),
+        "converted": sum(1 for l in scoped if l["status"] == "CONVERTED"),
+    }
+
+    filtered = scoped
     if st_filter:
         filtered = [l for l in filtered if l["status"] == st_filter]
+    if branch_filter:
+        bf_low = branch_filter.lower()
+        filtered = [
+            l for l in filtered
+            if (l.get("branch") or "100ft").strip().lower() == bf_low
+        ]
+    if start_d and end_d:
+        low_d, high_d = (start_d, end_d) if start_d <= end_d else (end_d, start_d)
+        filtered = [
+            l for l in filtered
+            if (ld := _lead_date_iso(l.get("created_at"))) is not None and low_d <= ld <= high_d
+        ]
+    elif start_d:
+        filtered = [
+            l for l in filtered
+            if _lead_date_iso(l.get("created_at")) == start_d
+        ]
+    elif end_d:
+        filtered = [
+            l for l in filtered
+            if _lead_date_iso(l.get("created_at")) == end_d or _lead_date_iso(l.get("followup_date")) == end_d
+        ]
     if search_q:
         filtered = [
             l for l in filtered
@@ -1480,24 +1652,45 @@ def counseller_website_leads():
             or search_q in (l["phone"] or "").lower()
             or search_q in (l["topic"] or "").lower()
             or search_q in (l["reference_no"] or "").lower()
+            or search_q in (l.get("notes") or "").lower()
+            or search_q in (l.get("branch") or "").lower()
         ]
 
-    filtered.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
+    lead_status_priority = {
+        "NEW": 1,
+        "FOLLOW_UP": 2,
+        "CONVERTED": 3,
+        "NOT_INTERESTED": 4,
+    }
+    filtered.sort(key=lambda x: (str(x.get("created_at") or ""), int(x.get("source_id") or 0)), reverse=True)
+    filtered.sort(key=lambda x: lead_status_priority.get(str(x.get("status") or "").strip().upper(), 5))
 
-    return jsonify({
+    payload = {
+        "is_admin": is_admin,
+        "tab_counts": tab_counts,
         "counts": counts,
         "count": len(filtered),
         "results": filtered,
-    })
+    }
+    if is_admin:
+        payload["branch_analytics"] = _compute_branch_lead_analytics(filtered)
+        payload["overall_branch_analytics"] = _compute_branch_lead_analytics(leads)
+
+    return jsonify(payload)
 
 
 @cert_admin_bp.route("/api/counseller/leads/<source_type>/<int:source_id>/", methods=["PUT", "PATCH"])
 @cert_admin_bp.route("/api/counseller/leads/<source_type>/<int:source_id>", methods=["PUT", "PATCH"])
+@cert_admin_bp.route("/api/admin/leads/<source_type>/<int:source_id>/", methods=["PUT", "PATCH"])
+@cert_admin_bp.route("/api/admin/leads/<source_type>/<int:source_id>", methods=["PUT", "PATCH"])
 @counseller_required
 def counseller_update_website_lead(source_type, source_id):
     src = (source_type or "").strip().upper()
     if src not in _SOURCE_LABELS:
         return jsonify({"detail": "Invalid lead source type."}), 400
+    is_admin = getattr(getattr(g, "current_user", None), "role", "") == "ADMIN"
+    if src in ("CLIENT_ENQUIRY", "JOB") and not is_admin:
+        return jsonify({"detail": f"{_SOURCE_LABELS[src]} leads can only be accessed and updated from Admin panel."}), 403
 
     data = request.get_json() or {}
     raw_status = (data.get("status") or "").strip()
@@ -1527,20 +1720,33 @@ def counseller_update_website_lead(source_type, source_id):
         followup_date = None
 
     tr = WebsiteLeadTracking.query.filter_by(source_type=src, source_id=source_id).first()
+    if not tr and src == "CLIENT_ENQUIRY":
+        tr = WebsiteLeadTracking.query.filter_by(source_type="CONTACT", source_id=source_id).first()
+        if tr:
+            tr.source_type = "CLIENT_ENQUIRY"
     if not tr:
         tr = WebsiteLeadTracking(source_type=src, source_id=source_id)
         db.session.add(tr)
 
+    req_branch = (data.get("branch") or "").strip()
+    if req_branch:
+        tr.branch = req_branch
+    elif not getattr(tr, "branch", None):
+        user_branch = (getattr(g.current_user, "branch", None) or "").strip()
+        tr.branch = user_branch if (user_branch and user_branch.upper() != "ALL") else "100ft"
+
     tr.status = norm_status
     tr.followup_date = followup_date
     tr.notes = notes
-    tr.updated_by = getattr(g.current_user, "full_name", None) or getattr(g.current_user, "email", "Counseller")
+    tr.updated_by = getattr(g.current_user, "full_name", None) or getattr(g.current_user, "email", "Staff")
     db.session.commit()
 
     # Sync back to legacy main website lead tables where applicable
     table_map = {
+        "JOB": "job_applications",
         "INTERNSHIP": "internship_applications",
         "CONTACT": "contacts",
+        "CLIENT_ENQUIRY": "contacts",
         "EVENT": "event_registrations",
     }
     if src in table_map:
@@ -1573,6 +1779,7 @@ def counseller_update_website_lead(source_type, source_id):
             "source_type": src,
             "source_id": source_id,
             "status": tr.status,
+            "branch": getattr(tr, "branch", None) or "100ft",
             "followup_date": tr.followup_date or "",
             "notes": tr.notes or "",
             "updated_by": tr.updated_by or "",

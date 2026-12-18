@@ -157,8 +157,9 @@ def register():
             internship.reporting_time = reporting_time
             internship.internship_mode = internship_mode
             internship.duration = duration
-            if end_date:
-                internship.end_date = end_date
+            # Clear stale end_date from prior runs unless a valid end_date > start_date is supplied
+            # (prevents MariaDB CHECK constraint `internship_dates_ordered` failures).
+            internship.end_date = end_date
             internship.status = "REGISTERED"
 
         # Record active session

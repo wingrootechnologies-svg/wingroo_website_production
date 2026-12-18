@@ -27,6 +27,25 @@ export const DURATION_OPTIONS = [
   ["6 Months Internship Program", "6 Months Internship Program"],
 ];
 
+const CANDIDATE_STATUS_ORDER = {
+  REGISTERED: 1,
+  PENDING_APPROVAL: 1,
+  PENDING: 1,
+  IN_PROGRESS: 2,
+  APPROVED: 2,
+  CERTIFICATE_ISSUED: 3,
+  COMPLETED: 3,
+};
+
+export function sortCandidatesByStatus(list) {
+  if (!Array.isArray(list)) return [];
+  return [...list].sort((a, b) => {
+    const rankA = CANDIDATE_STATUS_ORDER[String(a?.status || "REGISTERED").trim().toUpperCase()] || 4;
+    const rankB = CANDIDATE_STATUS_ORDER[String(b?.status || "REGISTERED").trim().toUpperCase()] || 4;
+    return rankA - rankB;
+  });
+}
+
 function getDurationOptions(currentVal) {
   if (!currentVal) return DURATION_OPTIONS;
   const exists = DURATION_OPTIONS.some(([v]) => v.toLowerCase() === currentVal.toLowerCase());
@@ -551,11 +570,12 @@ export default function StudentFields({ values, onChange, account = false, isEdi
                 },
               }[name];
 
+              const isOptional = name === "register_number";
               return (
                 <div key={name} className="col-12 col-md-6">
                   <div className="d-flex flex-column h-100">
                     <label className="form-label" htmlFor={`field-${name}`}>
-                      {label} *
+                      {label} {isOptional ? <small className="text-secondary fw-normal">(Optional)</small> : "*"}
                     </label>
 
                     {comboConfig ? (
@@ -575,7 +595,7 @@ export default function StudentFields({ values, onChange, account = false, isEdi
                         name={name}
                         value={values[name] || ""}
                         onChange={onChange}
-                        required
+                        required={!isOptional}
                       >
                         <option value="">Select…</option>
                         {(name === "gender"
@@ -605,7 +625,7 @@ export default function StudentFields({ values, onChange, account = false, isEdi
                         placeholder={placeholder}
                         value={values[name] || ""}
                         onChange={onChange}
-                        required
+                        required={!isOptional}
                         maxLength={maxLength}
                         pattern={name === "mobile_number" ? "[+]?[0-9]{10,15}" : undefined}
                         min={name === "end_date" ? values.start_date : undefined}

@@ -12,6 +12,7 @@ from routes.events import events_bp
 from routes.admin import admin_bp
 from routes.upload import upload_bp
 from routes.careers import careers_bp
+from routes.gallery import gallery_bp
 from routes.auth import auth_bp
 from routes.student import student_bp
 from routes.cert_admin import cert_admin_bp
@@ -79,6 +80,7 @@ def create_app():
     app.register_blueprint(admin_bp)
     app.register_blueprint(upload_bp)
     app.register_blueprint(careers_bp)
+    app.register_blueprint(gallery_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(student_bp)
     app.register_blueprint(cert_admin_bp)
@@ -163,6 +165,16 @@ def create_app():
                         conn.commit()
                     except Exception:
                         pass
+                try:
+                    conn.execute(db.text("ALTER TABLE website_lead_tracking ADD COLUMN branch VARCHAR(50) DEFAULT '100ft'"))
+                    conn.commit()
+                except Exception:
+                    pass
+                try:
+                    conn.execute(db.text("UPDATE website_lead_tracking SET branch = '100ft' WHERE branch IS NULL OR branch = ''"))
+                    conn.commit()
+                except Exception:
+                    pass
                 try:
                     conn.execute(db.text("UPDATE internships_internship SET sent_to_admin = 0 WHERE sent_to_admin IS NULL"))
                     conn.execute(db.text("UPDATE internships_internship SET status = 'IN_PROGRESS' WHERE status IN ('APPROVED', 'COMPLETED') AND id NOT IN (SELECT internship_id FROM certificates_certificate)"))

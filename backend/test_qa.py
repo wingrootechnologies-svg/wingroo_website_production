@@ -1646,6 +1646,513 @@ class BackendQATestCase(unittest.TestCase):
             except Exception:
                 pass
 
+    def test_31_segmented_leads_admin_client_sync_and_optional_rollno(self):
+        """
+        QA Test:
+        1) Counseller Leads splits into Job Application, Internship Leads, Contact Enquiry (Internship), Event
+        2) Admin Leads shares all 4 segments + exclusive Client Enquiry (Project/Client)
+        3) Updates in Counseller sync seamlessly to Admin Leads
+        4) Certificate & Verification registration succeeds without register_number (optional Roll No)
+        """
+        import uuid
+        from models import WebsiteLeadTracking
+        from database import get_db_connection
+
+        suffix = uuid.uuid4().hex[:6]
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        c_id, c_headers, _ = self._create_and_login_counseller(f"t31_c_{suffix}@wingrootech.com", "pass31")
+
+        # 1. Create 1 lead per segment
+        job_res = self.client.post("/api/careers/apply", json={
+            "name": f"Job Lead {suffix}",
+            "email": f"job_{suffix}@wingroo-test.local",
+            "phone": "9876541001",
+            "experience_level": "Fresher",
+            "technologies": ["Python", "React"],
+            "resume_url": "/uploads/test_resume.pdf",
+        })
+        self.assertEqual(job_res.status_code, 201)
+        job_id = job_res.get_json()["application_id"]
+
+        int_res = self.client.post("/api/internship/", json={
+            "name": f"Int Lead {suffix}",
+            "email": f"int_{suffix}@wingroo-test.local",
+            "phone": "9876541002",
+            "college": "PSG",
+            "course": "CSE",
+            "technology": "AI",
+        })
+        self.assertEqual(int_res.status_code, 201)
+        int_id = int_res.get_json()["application_id"]
+
+        evt_res = self.client.post("/api/events/register", json={
+            "name": f"Evt Lead {suffix}",
+            "email": f"evt_{suffix}@wingroo-test.local",
+            "phone": "9876541003",
+            "college": "CIT",
+            "event_title": "AI Workshop",
+        })
+        self.assertEqual(evt_res.status_code, 201)
+        evt_id = evt_res.get_json()["registration_id"]
+
+        # Insert 2 contact enquiries directly: 1 Internship Contact Enquiry & 1 Project Client Enquiry
+        conn, db_type = get_db_connection()
+        ph = "%s" if db_type == "mysql" else "?"
+        cur = conn.cursor()
+        cur.execute(
+            f"INSERT INTO contacts (name, email, phone, subject, message) VALUES ({ph}, {ph}, {ph}, {ph}, {ph})",
+            (f"Contact Int {suffix}", f"cint_{suffix}@wingroo-test.local", "+91 9876541004", "Internship", "Need internship info"),
+        )
+        c_int_id = cur.lastrowid
+        cur.execute(
+            f"INSERT INTO contacts (name, email, phone, subject, message) VALUES ({ph}, {ph}, {ph}, {ph}, {ph})",
+            (f"Client Prj {suffix}", f"cprj_{suffix}@wingroo-test.local", "+91 9876541005", "Project", "Need custom web app"),
+        )
+        c_prj_id = cur.lastrowid
+        conn.commit()
+        conn.close()
+
+        # 2. Verify Counseller segmented tabs exclude BOTH JOB and CLIENT_ENQUIRY
+        c_job_blocked = self.client.get(f"/api/counseller/leads/?tab=JOB&search={suffix}", headers=c_headers).get_json()
+        self.assertEqual(c_job_blocked["count"], 0)
+        self.assertNotIn("JOB", c_job_blocked["tab_counts"])
+        self.assertNotIn("CLIENT_ENQUIRY", c_job_blocked["tab_counts"])
+        self.assertEqual(
+            self.client.put(f"/api/counseller/leads/JOB/{job_id}/", json={"status": "CONVERTED"}, headers=c_headers).status_code,
+            403,
+        )
+
+        c_con = self.client.get(f"/api/counseller/leads/?tab=CONTACT&search={suffix}", headers=c_headers).get_json()
+        self.assertEqual(c_con["count"], 1)
+        self.assertEqual(c_con["results"][0]["source_id"], c_int_id)
+
+        c_cli_blocked = self.client.get(f"/api/counseller/leads/?tab=CLIENT_ENQUIRY&search={suffix}", headers=c_headers).get_json()
+        self.assertEqual(c_cli_blocked["count"], 0)
+        self.assertEqual(
+            self.client.put(f"/api/counseller/leads/CLIENT_ENQUIRY/{c_prj_id}/", json={"status": "CONVERTED"}, headers=c_headers).status_code,
+            403,
+        )
+
+        # 3. Counseller updates INTERNSHIP lead to FOLLOW_UP -> immediately visible in Admin Leads
+        fu_res = self.client.put(f"/api/counseller/leads/INTERNSHIP/{int_id}/", json={
+            "status": "FOLLOW_UP",
+            "followup_date": "2026-12-25",
+            "notes": "Call candidate tomorrow",
+        }, headers=c_headers)
+        self.assertEqual(fu_res.status_code, 200)
+
+        adm_int = self.client.get(f"/api/admin/leads/?tab=INTERNSHIP&search={suffix}", headers=admin_headers).get_json()
+        self.assertEqual(adm_int["count"], 1)
+        self.assertEqual(adm_int["results"][0]["status"], "FOLLOW_UP")
+        self.assertEqual(adm_int["results"][0]["followup_date"], "2026-12-25")
+        self.assertEqual(adm_int["results"][0]["notes"], "Call candidate tomorrow")
+
+        # Admin sees JOB tab & CLIENT_ENQUIRY tab
+        adm_job = self.client.get(f"/api/admin/leads/?tab=JOB&search={suffix}", headers=admin_headers).get_json()
+        self.assertEqual(adm_job["count"], 1)
+        self.assertEqual(adm_job["results"][0]["source_type"], "JOB")
+        self.assertIn("JOB", adm_job["tab_counts"])
+
+        adm_cli = self.client.get(f"/api/admin/leads/?tab=CLIENT_ENQUIRY&search={suffix}", headers=admin_headers).get_json()
+        self.assertEqual(adm_cli["count"], 1)
+        self.assertEqual(adm_cli["results"][0]["source_id"], c_prj_id)
+        self.assertIn("CLIENT_ENQUIRY", adm_cli["tab_counts"])
+
+        # 4. Registration without register_number succeeds cleanly (optional Roll No)
+        opt_email = f"opt_roll_{suffix}@wingroo-test.local"
+        reg_opt = self.client.post("/api/auth/register/", json={
+            "full_name": "Optional RollNo User",
+            "email": opt_email,
+            "password": "Pass@1234",
+            "confirm_password": "Pass@1234",
+            "candidate_code": "wingroo",
+            "mobile_number": "9876500222",
+            "candidate_type": "COLLEGE_INTERN",
+            "college_name": "KCT",
+            "department": "IT",
+            "course": "B.Tech",
+            "register_number": "",
+            "project_name": "Gen AI",
+            "duration": "15 Days Internship Program",
+            "branch": "100ft",
+            "internship_mode": "Offline",
+            "gender": "FEMALE",
+        })
+        self.assertEqual(reg_opt.status_code, 201)
+        opt_sid = reg_opt.get_json()["user"]["id"]
+        self.assertTrue(reg_opt.get_json()["user"]["register_number"].startswith("WIN-"))
+
+        # Cleanup
+        with self.app.app_context():
+            for uid in (opt_sid, c_id):
+                u = User.query.filter_by(id=uid).first()
+                if u:
+                    db.session.delete(u)
+            WebsiteLeadTracking.query.filter(WebsiteLeadTracking.source_id.in_([job_id, int_id, evt_id, c_int_id, c_prj_id])).delete(synchronize_session=False)
+            db.session.commit()
+        conn, db_type = get_db_connection()
+        ph = "%s" if db_type == "mysql" else "?"
+        cur = conn.cursor()
+        cur.execute(f"DELETE FROM job_applications WHERE id = {ph}", (job_id,))
+        cur.execute(f"DELETE FROM internship_applications WHERE id = {ph}", (int_id,))
+        cur.execute(f"DELETE FROM event_registrations WHERE id = {ph}", (evt_id,))
+        cur.execute(f"DELETE FROM contacts WHERE id IN ({ph}, {ph})", (c_int_id, c_prj_id))
+        conn.commit()
+        conn.close()
+
+    def test_32_leads_filters_branch_analytics_and_legacy_updates(self):
+        """
+        QA Test:
+        1) Leads filters (branch, status, start_date, end_date, search) work on Counseller & Admin
+        2) Legacy pre-existing leads without tracking rows load & update cleanly
+        3) Admin-only branch_analytics calculates per-branch totals & conversion/rejection %
+           while Counseller response omits branch_analytics
+        4) Separation guarantee intact: website leads never enter Candidates; Cert Register never enters Leads
+        """
+        import uuid
+        from models import WebsiteLeadTracking
+        from database import get_db_connection
+
+        suffix = uuid.uuid4().hex[:6]
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        c_id, c_headers, _ = self._create_and_login_counseller(f"t32_c_{suffix}@wingrootech.com", "pass32", branch="100ft")
+
+        conn, db_type = get_db_connection()
+        ph = "%s" if db_type == "mysql" else "?"
+        cur = conn.cursor()
+        # Insert 3 legacy-style internship application rows on distinct dates
+        cur.execute(
+            f"INSERT INTO internship_applications (name, email, phone, college, course, year, internship_type, technology, message, status, created_at) VALUES ({ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph})",
+            (f"Prev Lead 1 {suffix}", f"p1_{suffix}@wingroo-test.local", "9876542001", "PSG", "CSE", "3rd", "College Internship", "AI", "msg", "Under Review", "2026-12-10 10:00:00"),
+        )
+        p1_id = cur.lastrowid
+        cur.execute(
+            f"INSERT INTO internship_applications (name, email, phone, college, course, year, internship_type, technology, message, status, created_at) VALUES ({ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph})",
+            (f"Prev Lead 2 {suffix}", f"p2_{suffix}@wingroo-test.local", "9876542002", "CIT", "IT", "3rd", "College Internship", "AWS", "msg", "In Discussion", "2026-12-11 10:00:00"),
+        )
+        p2_id = cur.lastrowid
+        cur.execute(
+            f"INSERT INTO internship_applications (name, email, phone, college, course, year, internship_type, technology, message, status, created_at) VALUES ({ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph})",
+            (f"Prev Lead 3 {suffix}", f"p3_{suffix}@wingroo-test.local", "9876542003", "KCT", "ECE", "3rd", "College Internship", "ML", "msg", "Under Review", "2026-12-12 10:00:00"),
+        )
+        p3_id = cur.lastrowid
+        conn.commit()
+        conn.close()
+
+        # Counseller updates legacy leads with branches and statuses
+        self.assertEqual(
+            self.client.put(f"/api/counseller/leads/INTERNSHIP/{p1_id}/", json={"status": "CONVERTED", "branch": "100ft"}, headers=c_headers).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.put(f"/api/counseller/leads/INTERNSHIP/{p2_id}/", json={"status": "NOT_INTERESTED", "branch": "100ft", "notes": "Fee issue"}, headers=c_headers).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.put(f"/api/counseller/leads/INTERNSHIP/{p3_id}/", json={"status": "FOLLOW_UP", "branch": "Hopes", "followup_date": "2026-12-28", "notes": "Call again"}, headers=c_headers).status_code,
+            200,
+        )
+
+        # 1. Verify filters (branch, status, start_date, end_date) + no branch_analytics for Counseller
+        c_filtered = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&branch=Hopes&status=FOLLOW_UP&search={suffix}", headers=c_headers).get_json()
+        self.assertEqual(c_filtered["count"], 1)
+        self.assertEqual(c_filtered["results"][0]["source_id"], p3_id)
+        self.assertNotIn("branch_analytics", c_filtered)
+
+        c_date = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&start_date=2026-12-11&end_date=2026-12-11&search={suffix}", headers=c_headers).get_json()
+        self.assertEqual(c_date["count"], 1)
+        self.assertEqual(c_date["results"][0]["source_id"], p2_id)
+
+        # 2. Verify Admin branch_analytics calculates exact branch counts & percentages
+        a_res = self.client.get(f"/api/admin/leads/?tab=INTERNSHIP&search={suffix}", headers=admin_headers).get_json()
+        self.assertIn("branch_analytics", a_res)
+        by_b = {b["branch"]: b for b in a_res["branch_analytics"]}
+        self.assertEqual(by_b["100ft"]["total"], 2)
+        self.assertEqual(by_b["100ft"]["converted_count"], 1)
+        self.assertEqual(by_b["100ft"]["converted_pct"], 50.0)
+        self.assertEqual(by_b["100ft"]["not_interested_count"], 1)
+        self.assertEqual(by_b["100ft"]["not_interested_pct"], 50.0)
+        self.assertEqual(by_b["Hopes"]["total"], 1)
+        self.assertEqual(by_b["Hopes"]["follow_up_count"], 1)
+        self.assertEqual(by_b["Hopes"]["follow_up_pct"], 100.0)
+
+        # 3. Verify separation still holds: p1..p3 are NOT in Candidates
+        cand_check = self.client.get(f"/api/admin/students/?search={suffix}", headers=admin_headers).get_json()
+        self.assertEqual(cand_check["count"], 0)
+
+        # Cleanup
+        with self.app.app_context():
+            u = User.query.filter_by(id=c_id).first()
+            if u:
+                db.session.delete(u)
+            WebsiteLeadTracking.query.filter(WebsiteLeadTracking.source_id.in_([p1_id, p2_id, p3_id])).delete(synchronize_session=False)
+            db.session.commit()
+        conn, db_type = get_db_connection()
+        ph = "%s" if db_type == "mysql" else "?"
+        cur = conn.cursor()
+        cur.execute(f"DELETE FROM internship_applications WHERE id IN ({ph}, {ph}, {ph})", (p1_id, p2_id, p3_id))
+        conn.commit()
+        conn.close()
+
+    def test_33_re_register_clears_stale_end_date_and_prevents_dates_ordered_error(self):
+        """
+        Regression test for MariaDB CHECK constraint `internship_dates_ordered`:
+        - Re-registering an existing candidate with a newer start_date and no end_date clears stale end_date.
+        - Admin edit & Counseller end_date reject end_date <= start_date with HTTP 400 cleanly.
+        """
+        import time
+        from models import db, User, Internship
+        suffix = int(time.time() * 1000) % 1000000
+        email = f"rereg_dates_{suffix}@wingroo.in"
+        reg_no = f"REGDT{suffix}"
+        pw = "TestPass123"
+        expected_code = self.app.config.get("CANDIDATE_REGISTRATION_CODE", "wingroo")
+
+        # 1. Initial registration with 2026-12-15 -> 2026-12-16
+        r1 = self.client.post("/api/auth/register/", json={
+            "email": email,
+            "full_name": "ReRegister Student",
+            "password": pw,
+            "confirm_password": pw,
+            "candidate_code": expected_code,
+            "register_number": reg_no,
+            "start_date": "2026-12-15",
+            "end_date": "2026-12-16",
+            "mobile_number": "9000012345",
+            "college_name": "Test College",
+            "department": "CSE",
+            "course": "B.E",
+        })
+        self.assertEqual(r1.status_code, 201, r1.get_data(as_text=True))
+        uid = r1.get_json()["user"]["id"]
+
+        # 2. Re-register same student with newer start_date (2026-12-17) and no end_date
+        r2 = self.client.post("/api/auth/register/", json={
+            "email": email,
+            "full_name": "ReRegister Student",
+            "password": pw,
+            "confirm_password": pw,
+            "candidate_code": expected_code,
+            "register_number": reg_no,
+            "start_date": "2026-12-17",
+            "mobile_number": "9000012345",
+            "college_name": "Test College",
+            "department": "CSE",
+            "course": "B.E",
+        })
+        self.assertEqual(r2.status_code, 201, r2.get_data(as_text=True))
+
+        with self.app.app_context():
+            intern = Internship.query.filter_by(student_id=uid).first()
+            self.assertIsNotNone(intern)
+            self.assertEqual(intern.start_date.isoformat(), "2026-12-17")
+            self.assertIsNone(intern.end_date)
+            self.assertEqual(intern.status, "REGISTERED")
+
+        # 3. Admin PUT with end_date == start_date must return 400 (not 500 constraint error)
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        r_bad = self.client.put(
+            f"/api/admin/students/{uid}/",
+            json={"start_date": "2026-12-17", "end_date": "2026-12-17"},
+            headers=admin_headers,
+        )
+        self.assertEqual(r_bad.status_code, 400, r_bad.get_data(as_text=True))
+
+        # 4. Counseller setting end_date == start_date must return 400
+        cid, c_headers, _ = self._create_and_login_counseller(f"t33_c_{suffix}@wingrootech.com", "pass33", branch="100ft")
+        r_c_bad = self.client.patch(
+            f"/api/counseller/students/{uid}/payment/",
+            json={"end_date": "2026-12-17"},
+            headers=c_headers,
+        )
+        self.assertEqual(r_c_bad.status_code, 400, r_c_bad.get_data(as_text=True))
+
+        # Cleanup
+        with self.app.app_context():
+            for del_id in (uid, cid):
+                u = User.query.filter_by(id=del_id).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
+    def test_34_candidates_and_leads_strict_status_sort_order(self):
+        """
+        QA Test:
+        1) Candidates list returns strict grouped status order:
+           REGISTERED -> IN_PROGRESS -> CERTIFICATE_ISSUED (never shuffled)
+        2) Leads list returns strict grouped status order:
+           NEW -> FOLLOW_UP -> CONVERTED -> NOT_INTERESTED (never shuffled)
+        """
+        import uuid
+        from datetime import timedelta
+        from models import db, User, Internship, WebsiteLeadTracking, utcnow
+        from database import get_db_connection
+
+        suffix = uuid.uuid4().hex[:6]
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        c_id, c_headers, _ = self._create_and_login_counseller(f"t34_c_{suffix}@wingrootech.com", "pass34", branch="100ft")
+        expected_code = self.app.config.get("CANDIDATE_REGISTRATION_CODE", "wingroo")
+
+        # Register 3 candidates and set timestamps so CERTIFICATE_ISSUED is newest, REGISTERED is oldest
+        cand_specs = [
+            ("REGISTERED", f"SortReg {suffix}", 3),
+            ("IN_PROGRESS", f"SortProg {suffix}", 2),
+            ("CERTIFICATE_ISSUED", f"SortCert {suffix}", 1),
+        ]
+        # Register CERTIFICATE_ISSUED last (would normally appear first if sorted only by created_at DESC)
+        created_uids = []
+        now_t = utcnow()
+        for target_status, name, age_hours in reversed(cand_specs):
+            r = self.client.post("/api/auth/register/", json={
+                "email": f"{name.replace(' ', '_').lower()}@wingroo.in",
+                "full_name": name,
+                "password": "Pass@1234",
+                "confirm_password": "Pass@1234",
+                "candidate_code": expected_code,
+                "register_number": f"SRT{uuid.uuid4().hex[:6].upper()}",
+                "branch": "100ft",
+                "start_date": "2026-12-10",
+                "mobile_number": "9000011122",
+                "college_name": "Sorting College",
+                "department": "CSE",
+                "course": "B.E",
+            })
+            self.assertEqual(r.status_code, 201, r.get_data(as_text=True))
+            uid = r.get_json()["user"]["id"]
+            created_uids.append(uid)
+            with self.app.app_context():
+                u = User.query.get(uid)
+                u.created_at = now_t - timedelta(hours=age_hours)
+                u.internship.status = target_status
+                db.session.commit()
+
+        adm_cands = self.client.get(f"/api/admin/students/?search={suffix}", headers=admin_headers).get_json()["results"]
+        self.assertEqual([x["status"] for x in adm_cands], ["REGISTERED", "IN_PROGRESS", "CERTIFICATE_ISSUED"])
+
+        cns_cands = self.client.get(f"/api/counseller/students/?search={suffix}", headers=c_headers).get_json()["results"]
+        self.assertEqual([x["status"] for x in cns_cands], ["REGISTERED", "IN_PROGRESS", "CERTIFICATE_ISSUED"])
+
+        # Insert 4 internship leads with newest lead marked NOT_INTERESTED and oldest marked NEW
+        conn, db_type = get_db_connection()
+        ph = "%s" if db_type == "mysql" else "?"
+        cur = conn.cursor()
+        lead_defs = [
+            ("NEW", f"SortLead New {suffix}", "2026-12-10 10:00:00"),
+            ("FOLLOW_UP", f"SortLead FU {suffix}", "2026-12-11 10:00:00"),
+            ("CONVERTED", f"SortLead Conv {suffix}", "2026-12-12 10:00:00"),
+            ("NOT_INTERESTED", f"SortLead NI {suffix}", "2026-12-13 10:00:00"),
+        ]
+        lead_ids = []
+        for target_st, lname, c_ts in lead_defs:
+            cur.execute(
+                f"INSERT INTO internship_applications (name, email, phone, college, course, year, internship_type, technology, message, status, created_at) VALUES ({ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph})",
+                (lname, f"{uuid.uuid4().hex[:6]}@wingroo-test.local", "9876543999", "CIT", "CSE", "3rd", "College Internship", "AI", "msg", "Under Review", c_ts),
+            )
+            lid = cur.lastrowid
+            lead_ids.append((lid, target_st))
+        conn.commit()
+        conn.close()
+
+        for lid, target_st in lead_ids:
+            if target_st != "NEW":
+                payload = {"status": target_st, "branch": "100ft"}
+                if target_st == "FOLLOW_UP":
+                    payload.update({"followup_date": "2026-12-25", "notes": "Call again"})
+                elif target_st == "NOT_INTERESTED":
+                    payload.update({"notes": "No longer looking"})
+                else:
+                    payload.update({"notes": "Joined"})
+                self.assertEqual(
+                    self.client.put(f"/api/counseller/leads/INTERNSHIP/{lid}/", json=payload, headers=c_headers).status_code,
+                    200,
+                )
+
+        cns_leads = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&search={suffix}", headers=c_headers).get_json()["results"]
+        self.assertEqual([x["status"] for x in cns_leads], ["NEW", "FOLLOW_UP", "CONVERTED", "NOT_INTERESTED"])
+
+        adm_leads = self.client.get(f"/api/admin/leads/?tab=INTERNSHIP&search={suffix}", headers=admin_headers).get_json()["results"]
+        self.assertEqual([x["status"] for x in adm_leads], ["NEW", "FOLLOW_UP", "CONVERTED", "NOT_INTERESTED"])
+
+        # Cleanup
+        with self.app.app_context():
+            for del_id in created_uids + [c_id]:
+                u = User.query.filter_by(id=del_id).first()
+                if u:
+                    db.session.delete(u)
+            WebsiteLeadTracking.query.filter(WebsiteLeadTracking.source_id.in_([lid for lid, _ in lead_ids])).delete(synchronize_session=False)
+            db.session.commit()
+        conn, db_type = get_db_connection()
+        ph = "%s" if db_type == "mysql" else "?"
+        cur = conn.cursor()
+        placeholders = ",".join([ph] * len(lead_ids))
+        cur.execute(f"DELETE FROM internship_applications WHERE id IN ({placeholders})", [lid for lid, _ in lead_ids])
+        conn.commit()
+        conn.close()
+
+    def test_35_gallery_photos_upload_list_delete(self):
+        """
+        QA Test:
+        1) /api/upload accepts an image file and returns a valid upload URL
+        2) POST /api/gallery-photos supports batch/single publish
+        3) GET /api/gallery-photos returns published photos newest first
+        4) DELETE /api/gallery-photos/<id> removes a photo cleanly
+        """
+        import io
+        # 1. Multipart upload test (tiny 1x1 PNG)
+        png_bytes = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc```\x00\x00"
+            b"\x00\x04\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        up_res = self.client.post(
+            "/api/upload",
+            data={"file": (io.BytesIO(png_bytes), "qa_gallery_test.png")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(up_res.status_code, 201, up_res.get_data(as_text=True))
+        up_data = up_res.get_json()
+        self.assertTrue(up_data["success"])
+        self.assertEqual(up_data["media_type"], "image")
+
+        # Cleanup uploaded file on disk after testing
+        import os
+        uploaded_file_path = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "uploads", up_data["filename"]
+        )
+
+        # 2. Publish 2 photos via batch payload
+        pub_res = self.client.post("/api/gallery-photos", json={
+            "photos": [
+                {"title": "QA Photo 1", "caption": "First", "image_url": up_data["url"]},
+                {"title": "QA Photo 2", "caption": "Second", "image_url": "/images/wingroo-internship-team.jpg"},
+            ]
+        })
+        self.assertEqual(pub_res.status_code, 201, pub_res.get_data(as_text=True))
+        created_ids = pub_res.get_json()["photo_ids"]
+        self.assertEqual(len(created_ids), 2)
+
+        # 3. Verify GET returns both
+        list_res = self.client.get("/api/gallery-photos")
+        self.assertEqual(list_res.status_code, 200)
+        photos = list_res.get_json()["photos"]
+        returned_ids = {p["id"] for p in photos}
+        for cid in created_ids:
+            self.assertIn(cid, returned_ids)
+
+        # 4. Delete both
+        for cid in created_ids:
+            del_res = self.client.delete(f"/api/gallery-photos/{cid}")
+            self.assertEqual(del_res.status_code, 200)
+            self.assertTrue(del_res.get_json()["success"])
+
+        list_after = self.client.get("/api/gallery-photos").get_json()["photos"]
+        after_ids = {p["id"] for p in list_after}
+        for cid in created_ids:
+            self.assertNotIn(cid, after_ids)
+
+        if os.path.exists(uploaded_file_path):
+            os.remove(uploaded_file_path)
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(BackendQATestCase)
