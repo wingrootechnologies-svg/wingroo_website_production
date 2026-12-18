@@ -1975,6 +1975,120 @@ class BackendQATestCase(unittest.TestCase):
                     db.session.delete(u)
             db.session.commit()
 
+    def test_34_candidates_and_leads_strict_status_sort_order(self):
+        """
+        QA Test:
+        1) Candidates list returns strict grouped status order:
+           REGISTERED -> IN_PROGRESS -> CERTIFICATE_ISSUED (never shuffled)
+        2) Leads list returns strict grouped status order:
+           NEW -> FOLLOW_UP -> CONVERTED -> NOT_INTERESTED (never shuffled)
+        """
+        import uuid
+        from datetime import timedelta
+        from models import db, User, Internship, WebsiteLeadTracking, utcnow
+        from database import get_db_connection
+
+        suffix = uuid.uuid4().hex[:6]
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        c_id, c_headers, _ = self._create_and_login_counseller(f"t34_c_{suffix}@wingrootech.com", "pass34", branch="100ft")
+        expected_code = self.app.config.get("CANDIDATE_REGISTRATION_CODE", "wingroo")
+
+        # Register 3 candidates and set timestamps so CERTIFICATE_ISSUED is newest, REGISTERED is oldest
+        cand_specs = [
+            ("REGISTERED", f"SortReg {suffix}", 3),
+            ("IN_PROGRESS", f"SortProg {suffix}", 2),
+            ("CERTIFICATE_ISSUED", f"SortCert {suffix}", 1),
+        ]
+        # Register CERTIFICATE_ISSUED last (would normally appear first if sorted only by created_at DESC)
+        created_uids = []
+        now_t = utcnow()
+        for target_status, name, age_hours in reversed(cand_specs):
+            r = self.client.post("/api/auth/register/", json={
+                "email": f"{name.replace(' ', '_').lower()}@wingroo.in",
+                "full_name": name,
+                "password": "Pass@1234",
+                "confirm_password": "Pass@1234",
+                "candidate_code": expected_code,
+                "register_number": f"SRT{uuid.uuid4().hex[:6].upper()}",
+                "branch": "100ft",
+                "start_date": "2026-12-10",
+                "mobile_number": "9000011122",
+                "college_name": "Sorting College",
+                "department": "CSE",
+                "course": "B.E",
+            })
+            self.assertEqual(r.status_code, 201, r.get_data(as_text=True))
+            uid = r.get_json()["user"]["id"]
+            created_uids.append(uid)
+            with self.app.app_context():
+                u = User.query.get(uid)
+                u.created_at = now_t - timedelta(hours=age_hours)
+                u.internship.status = target_status
+                db.session.commit()
+
+        adm_cands = self.client.get(f"/api/admin/students/?search={suffix}", headers=admin_headers).get_json()["results"]
+        self.assertEqual([x["status"] for x in adm_cands], ["REGISTERED", "IN_PROGRESS", "CERTIFICATE_ISSUED"])
+
+        cns_cands = self.client.get(f"/api/counseller/students/?search={suffix}", headers=c_headers).get_json()["results"]
+        self.assertEqual([x["status"] for x in cns_cands], ["REGISTERED", "IN_PROGRESS", "CERTIFICATE_ISSUED"])
+
+        # Insert 4 internship leads with newest lead marked NOT_INTERESTED and oldest marked NEW
+        conn, db_type = get_db_connection()
+        ph = "%s" if db_type == "mysql" else "?"
+        cur = conn.cursor()
+        lead_defs = [
+            ("NEW", f"SortLead New {suffix}", "2026-12-10 10:00:00"),
+            ("FOLLOW_UP", f"SortLead FU {suffix}", "2026-12-11 10:00:00"),
+            ("CONVERTED", f"SortLead Conv {suffix}", "2026-12-12 10:00:00"),
+            ("NOT_INTERESTED", f"SortLead NI {suffix}", "2026-12-13 10:00:00"),
+        ]
+        lead_ids = []
+        for target_st, lname, c_ts in lead_defs:
+            cur.execute(
+                f"INSERT INTO internship_applications (name, email, phone, college, course, year, internship_type, technology, message, status, created_at) VALUES ({ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph})",
+                (lname, f"{uuid.uuid4().hex[:6]}@wingroo-test.local", "9876543999", "CIT", "CSE", "3rd", "College Internship", "AI", "msg", "Under Review", c_ts),
+            )
+            lid = cur.lastrowid
+            lead_ids.append((lid, target_st))
+        conn.commit()
+        conn.close()
+
+        for lid, target_st in lead_ids:
+            if target_st != "NEW":
+                payload = {"status": target_st, "branch": "100ft"}
+                if target_st == "FOLLOW_UP":
+                    payload.update({"followup_date": "2026-12-25", "notes": "Call again"})
+                elif target_st == "NOT_INTERESTED":
+                    payload.update({"notes": "No longer looking"})
+                else:
+                    payload.update({"notes": "Joined"})
+                self.assertEqual(
+                    self.client.put(f"/api/counseller/leads/INTERNSHIP/{lid}/", json=payload, headers=c_headers).status_code,
+                    200,
+                )
+
+        cns_leads = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&search={suffix}", headers=c_headers).get_json()["results"]
+        self.assertEqual([x["status"] for x in cns_leads], ["NEW", "FOLLOW_UP", "CONVERTED", "NOT_INTERESTED"])
+
+        adm_leads = self.client.get(f"/api/admin/leads/?tab=INTERNSHIP&search={suffix}", headers=admin_headers).get_json()["results"]
+        self.assertEqual([x["status"] for x in adm_leads], ["NEW", "FOLLOW_UP", "CONVERTED", "NOT_INTERESTED"])
+
+        # Cleanup
+        with self.app.app_context():
+            for del_id in created_uids + [c_id]:
+                u = User.query.filter_by(id=del_id).first()
+                if u:
+                    db.session.delete(u)
+            WebsiteLeadTracking.query.filter(WebsiteLeadTracking.source_id.in_([lid for lid, _ in lead_ids])).delete(synchronize_session=False)
+            db.session.commit()
+        conn, db_type = get_db_connection()
+        ph = "%s" if db_type == "mysql" else "?"
+        cur = conn.cursor()
+        placeholders = ",".join([ph] * len(lead_ids))
+        cur.execute(f"DELETE FROM internship_applications WHERE id IN ({placeholders})", [lid for lid, _ in lead_ids])
+        conn.commit()
+        conn.close()
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(BackendQATestCase)

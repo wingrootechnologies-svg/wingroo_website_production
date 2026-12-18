@@ -9,7 +9,7 @@ import {
   Confirm,
   dateLabel,
 } from "../../components/Common";
-import { PROJECT_OPTIONS, BRANCH_OPTIONS, DURATION_OPTIONS } from "../../components/StudentFields";
+import { PROJECT_OPTIONS, BRANCH_OPTIONS, DURATION_OPTIONS, sortCandidatesByStatus } from "../../components/StudentFields";
 
 const FILTER_KEYS = [
   "search",
@@ -60,6 +60,14 @@ export default function Students() {
     applyQuery(next, 1);
   }
 
+  function refreshStudentsSilent() {
+    const currentFilters = readFiltersFromParams(searchParams);
+    api
+      .get("/admin/students/", { params: { ...currentFilters, page } })
+      .then((r) => setData(r.data))
+      .catch(() => {});
+  }
+
   async function handleApprove(studentId) {
     if (!studentId) return;
     setActionBusy((prev) => ({ ...prev, [studentId]: true }));
@@ -72,13 +80,16 @@ export default function Students() {
         if (!prev) return prev;
         return {
           ...prev,
-          results: prev.results.map((cand) =>
-            cand.id === studentId
-              ? { ...cand, ...(res.data?.student || {}), status: res.data?.student?.status || "IN_PROGRESS" }
-              : cand
+          results: sortCandidatesByStatus(
+            prev.results.map((cand) =>
+              cand.id === studentId
+                ? { ...cand, ...(res.data?.student || {}), status: res.data?.student?.status || "IN_PROGRESS" }
+                : cand
+            )
           ),
         };
       });
+      refreshStudentsSilent();
     } catch (e) {
       setError(await errorText(e));
     } finally {
@@ -99,13 +110,16 @@ export default function Students() {
         if (!prev) return prev;
         return {
           ...prev,
-          results: prev.results.map((cand) =>
-            cand.id === studentId
-              ? { ...cand, ...(res.data?.student || {}), status: "REJECTED" }
-              : cand
+          results: sortCandidatesByStatus(
+            prev.results.map((cand) =>
+              cand.id === studentId
+                ? { ...cand, ...(res.data?.student || {}), status: "REJECTED" }
+                : cand
+            )
           ),
         };
       });
+      refreshStudentsSilent();
     } catch (e) {
       setError(await errorText(e));
     } finally {
@@ -165,13 +179,16 @@ export default function Students() {
         if (!prev) return prev;
         return {
           ...prev,
-          results: prev.results.map((cand) =>
-            cand.id === student.id
-              ? { ...cand, status: "CERTIFICATE_ISSUED", certificate: certData }
-              : cand
+          results: sortCandidatesByStatus(
+            prev.results.map((cand) =>
+              cand.id === student.id
+                ? { ...cand, status: "CERTIFICATE_ISSUED", certificate: certData }
+                : cand
+            )
           ),
         };
       });
+      refreshStudentsSilent();
     } catch (e) {
       setError(await errorText(e));
     } finally {

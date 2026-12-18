@@ -70,6 +70,16 @@ def _branch_filter_clause(branch_str):
     return db.or_(*conds)
 
 
+def _candidate_status_priority_expr():
+    status_norm = db.func.upper(db.func.trim(db.func.coalesce(Internship.status, "REGISTERED")))
+    return db.case(
+        (status_norm.in_(["REGISTERED", "PENDING_APPROVAL", "PENDING"]), 1),
+        (status_norm.in_(["IN_PROGRESS", "APPROVED"]), 2),
+        (status_norm.in_(["CERTIFICATE_ISSUED", "COMPLETED"]), 3),
+        else_=4,
+    )
+
+
 def _parse_iso_date(raw):
     if not raw:
         return None
@@ -155,14 +165,9 @@ def _students_list_payload(host_url, enforced_branch=None):
         page = 1
     page_size = 20
 
-    priority_order = db.case(
-        (Internship.status.in_(["REGISTERED", "PENDING_APPROVAL", "PENDING"]), 1),
-        (Internship.status.in_(["IN_PROGRESS", "APPROVED"]), 2),
-        (Internship.status.in_(["CERTIFICATE_ISSUED", "COMPLETED"]), 3),
-        else_=4,
-    )
+    priority_order = _candidate_status_priority_expr()
     users = (
-        query.order_by(priority_order.asc(), User.created_at.desc())
+        query.order_by(priority_order.asc(), User.created_at.desc(), User.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
         .all()
@@ -1130,7 +1135,7 @@ def _build_consolidated_report_data():
     elif end_d:
         query = query.filter(db.or_(Internship.end_date == end_d, Internship.start_date == end_d))
 
-    users = query.order_by(User.created_at.desc()).all()
+    users = query.order_by(_candidate_status_priority_expr().asc(), User.created_at.desc(), User.id.desc()).all()
 
     branch_map = {}
     records = []
@@ -1651,7 +1656,14 @@ def counseller_website_leads():
             or search_q in (l.get("branch") or "").lower()
         ]
 
-    filtered.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
+    lead_status_priority = {
+        "NEW": 1,
+        "FOLLOW_UP": 2,
+        "CONVERTED": 3,
+        "NOT_INTERESTED": 4,
+    }
+    filtered.sort(key=lambda x: (str(x.get("created_at") or ""), int(x.get("source_id") or 0)), reverse=True)
+    filtered.sort(key=lambda x: lead_status_priority.get(str(x.get("status") or "").strip().upper(), 5))
 
     payload = {
         "is_admin": is_admin,
