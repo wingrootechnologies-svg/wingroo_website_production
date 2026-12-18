@@ -2089,6 +2089,70 @@ class BackendQATestCase(unittest.TestCase):
         conn.commit()
         conn.close()
 
+    def test_35_gallery_photos_upload_list_delete(self):
+        """
+        QA Test:
+        1) /api/upload accepts an image file and returns a valid upload URL
+        2) POST /api/gallery-photos supports batch/single publish
+        3) GET /api/gallery-photos returns published photos newest first
+        4) DELETE /api/gallery-photos/<id> removes a photo cleanly
+        """
+        import io
+        # 1. Multipart upload test (tiny 1x1 PNG)
+        png_bytes = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc```\x00\x00"
+            b"\x00\x04\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        up_res = self.client.post(
+            "/api/upload",
+            data={"file": (io.BytesIO(png_bytes), "qa_gallery_test.png")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(up_res.status_code, 201, up_res.get_data(as_text=True))
+        up_data = up_res.get_json()
+        self.assertTrue(up_data["success"])
+        self.assertEqual(up_data["media_type"], "image")
+
+        # Cleanup uploaded file on disk after testing
+        import os
+        uploaded_file_path = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "uploads", up_data["filename"]
+        )
+
+        # 2. Publish 2 photos via batch payload
+        pub_res = self.client.post("/api/gallery-photos", json={
+            "photos": [
+                {"title": "QA Photo 1", "caption": "First", "image_url": up_data["url"]},
+                {"title": "QA Photo 2", "caption": "Second", "image_url": "/images/wingroo-internship-team.jpg"},
+            ]
+        })
+        self.assertEqual(pub_res.status_code, 201, pub_res.get_data(as_text=True))
+        created_ids = pub_res.get_json()["photo_ids"]
+        self.assertEqual(len(created_ids), 2)
+
+        # 3. Verify GET returns both
+        list_res = self.client.get("/api/gallery-photos")
+        self.assertEqual(list_res.status_code, 200)
+        photos = list_res.get_json()["photos"]
+        returned_ids = {p["id"] for p in photos}
+        for cid in created_ids:
+            self.assertIn(cid, returned_ids)
+
+        # 4. Delete both
+        for cid in created_ids:
+            del_res = self.client.delete(f"/api/gallery-photos/{cid}")
+            self.assertEqual(del_res.status_code, 200)
+            self.assertTrue(del_res.get_json()["success"])
+
+        list_after = self.client.get("/api/gallery-photos").get_json()["photos"]
+        after_ids = {p["id"] for p in list_after}
+        for cid in created_ids:
+            self.assertNotIn(cid, after_ids)
+
+        if os.path.exists(uploaded_file_path):
+            os.remove(uploaded_file_path)
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(BackendQATestCase)

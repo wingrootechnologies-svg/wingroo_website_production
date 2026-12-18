@@ -224,6 +224,17 @@ def init_mysql_tables_if_needed():
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
             """)
 
+            # 8. Website Showcase Gallery Photos Table (Uploaded by Admin)
+            cursor.execute("""
+            CREATE TABLE IF NOT EXISTS gallery_photos (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                title VARCHAR(150) DEFAULT '',
+                caption VARCHAR(255) DEFAULT '',
+                image_url VARCHAR(500) NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+            """)
+
             # Seed College Internships if empty
             cursor.execute("SELECT COUNT(*) FROM college_internships")
             if cursor.fetchone()[0] == 0:
@@ -395,6 +406,16 @@ def init_sqlite_tables(conn):
         highlights TEXT,
         schedule_info TEXT DEFAULT 'Mon – Fri (09:30 AM – 04:30 PM)',
         status TEXT DEFAULT 'Active',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS gallery_photos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT DEFAULT '',
+        caption TEXT DEFAULT '',
+        image_url TEXT NOT NULL,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
     """)
