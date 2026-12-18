@@ -265,6 +265,10 @@ def student_detail(pk):
                 else:
                     internship.end_date = None
 
+            if internship.end_date and internship.start_date and internship.end_date <= internship.start_date:
+                db.session.rollback()
+                return jsonify({"detail": "End date must be after start date."}), 400
+
             # Sync certificate snapshot if already issued
             if internship.certificate:
                 snap = dict(internship.certificate.snapshot or {})
@@ -806,8 +810,8 @@ def _parse_counseller_end_date(raw_date, start_date_obj):
         parsed = date.fromisoformat(str(raw_date).strip().split("T")[0])
     except ValueError:
         return None, "Invalid End Date format. Use YYYY-MM-DD."
-    if start_date_obj and parsed < start_date_obj:
-        return None, "End Date cannot be earlier than Start Date."
+    if start_date_obj and parsed <= start_date_obj:
+        return None, "End Date must be after Start Date."
     return parsed, None
 
 
