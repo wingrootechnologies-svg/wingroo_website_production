@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, errorText } from "../../services/api";
 import { Loading, Notice, Pagination, dateLabel } from "../../components/Common";
-import { PROJECT_OPTIONS, BRANCH_OPTIONS, DURATION_OPTIONS } from "../../components/StudentFields";
+import { PROJECT_OPTIONS, BRANCH_OPTIONS, DURATION_OPTIONS, sortCandidatesByStatus } from "../../components/StudentFields";
 
 const FILTER_KEYS = [
   "search",
@@ -88,8 +88,10 @@ export default function CounsellerCandidates() {
       prev
         ? {
             ...prev,
-            results: prev.results.map((item) =>
-              item.id === updatedStudent.id ? updatedStudent : item
+            results: sortCandidatesByStatus(
+              prev.results.map((item) =>
+                item.id === updatedStudent.id ? updatedStudent : item
+              )
             ),
           }
         : prev
