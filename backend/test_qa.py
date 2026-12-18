@@ -1894,6 +1894,87 @@ class BackendQATestCase(unittest.TestCase):
         conn.commit()
         conn.close()
 
+    def test_33_re_register_clears_stale_end_date_and_prevents_dates_ordered_error(self):
+        """
+        Regression test for MariaDB CHECK constraint `internship_dates_ordered`:
+        - Re-registering an existing candidate with a newer start_date and no end_date clears stale end_date.
+        - Admin edit & Counseller end_date reject end_date <= start_date with HTTP 400 cleanly.
+        """
+        import time
+        from models import db, User, Internship
+        suffix = int(time.time() * 1000) % 1000000
+        email = f"rereg_dates_{suffix}@wingroo.in"
+        reg_no = f"REGDT{suffix}"
+        pw = "TestPass123"
+        expected_code = self.app.config.get("CANDIDATE_REGISTRATION_CODE", "wingroo")
+
+        # 1. Initial registration with 2026-12-15 -> 2026-12-16
+        r1 = self.client.post("/api/auth/register/", json={
+            "email": email,
+            "full_name": "ReRegister Student",
+            "password": pw,
+            "confirm_password": pw,
+            "candidate_code": expected_code,
+            "register_number": reg_no,
+            "start_date": "2026-12-15",
+            "end_date": "2026-12-16",
+            "mobile_number": "9000012345",
+            "college_name": "Test College",
+            "department": "CSE",
+            "course": "B.E",
+        })
+        self.assertEqual(r1.status_code, 201, r1.get_data(as_text=True))
+        uid = r1.get_json()["user"]["id"]
+
+        # 2. Re-register same student with newer start_date (2026-12-17) and no end_date
+        r2 = self.client.post("/api/auth/register/", json={
+            "email": email,
+            "full_name": "ReRegister Student",
+            "password": pw,
+            "confirm_password": pw,
+            "candidate_code": expected_code,
+            "register_number": reg_no,
+            "start_date": "2026-12-17",
+            "mobile_number": "9000012345",
+            "college_name": "Test College",
+            "department": "CSE",
+            "course": "B.E",
+        })
+        self.assertEqual(r2.status_code, 201, r2.get_data(as_text=True))
+
+        with self.app.app_context():
+            intern = Internship.query.filter_by(student_id=uid).first()
+            self.assertIsNotNone(intern)
+            self.assertEqual(intern.start_date.isoformat(), "2026-12-17")
+            self.assertIsNone(intern.end_date)
+            self.assertEqual(intern.status, "REGISTERED")
+
+        # 3. Admin PUT with end_date == start_date must return 400 (not 500 constraint error)
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        r_bad = self.client.put(
+            f"/api/admin/students/{uid}/",
+            json={"start_date": "2026-12-17", "end_date": "2026-12-17"},
+            headers=admin_headers,
+        )
+        self.assertEqual(r_bad.status_code, 400, r_bad.get_data(as_text=True))
+
+        # 4. Counseller setting end_date == start_date must return 400
+        cid, c_headers, _ = self._create_and_login_counseller(f"t33_c_{suffix}@wingrootech.com", "pass33", branch="100ft")
+        r_c_bad = self.client.patch(
+            f"/api/counseller/students/{uid}/payment/",
+            json={"end_date": "2026-12-17"},
+            headers=c_headers,
+        )
+        self.assertEqual(r_c_bad.status_code, 400, r_c_bad.get_data(as_text=True))
+
+        # Cleanup
+        with self.app.app_context():
+            for del_id in (uid, cid):
+                u = User.query.filter_by(id=del_id).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(BackendQATestCase)

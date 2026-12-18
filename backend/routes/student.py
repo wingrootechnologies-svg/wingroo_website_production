@@ -80,6 +80,8 @@ def profile():
         if "start_date" in data and data["start_date"]:
             try:
                 internship.start_date = date.fromisoformat(str(data["start_date"]).split("T")[0])
+                if internship.end_date and internship.start_date and internship.end_date <= internship.start_date:
+                    internship.end_date = None
             except Exception:
                 pass
 
