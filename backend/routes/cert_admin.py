@@ -5,7 +5,7 @@ from flask import Blueprint, request, jsonify, make_response, current_app, g
 from models import db, User, StudentProfile, Internship, Certificate, WebsiteLeadTracking
 from services.auth import admin_required, counseller_required, student_data, certificate_data, ensure_student_records
 from services.pdf import snapshot_data, render_certificate_pdf
-from services.certificate import generate_certificate
+from services.certificate import generate_certificate, regenerate_certificate
 from services.storage import save_base64_file
 
 cert_admin_bp = Blueprint("cert_admin", __name__)
@@ -582,6 +582,28 @@ def issue(pk):
         return jsonify({"detail": str(e)}), 400
     except Exception as e:
         return jsonify({"detail": f"Generation failed: {str(e)}"}), 500
+
+
+@cert_admin_bp.route("/api/admin/certificates/regenerate/<int:pk>/", methods=["POST"])
+@cert_admin_bp.route("/api/admin/certificates/regenerate/<int:pk>", methods=["POST"])
+@admin_required
+def regenerate(pk):
+    host_url = request.host_url.rstrip("/")
+    internship = Internship.query.get(pk) or resolve_target_internship(pk)
+    if not internship:
+        return jsonify({"detail": "Internship not found."}), 404
+    try:
+        cert = regenerate_certificate(internship.id)
+        return jsonify({
+            "success": True,
+            "message": f"Certificate {cert.certificate_id} regenerated successfully!",
+            "certificate": certificate_data(cert),
+            "student": student_data(internship.student, host_url),
+        }), 200
+    except ValueError as e:
+        return jsonify({"detail": str(e)}), 400
+    except Exception as e:
+        return jsonify({"detail": f"Regeneration failed: {str(e)}"}), 500
 
 
 @cert_admin_bp.route("/api/admin/certificates/<int:pk>/revoke/", methods=["PATCH"])

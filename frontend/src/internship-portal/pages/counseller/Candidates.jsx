@@ -83,6 +83,23 @@ export default function CounsellerCandidates() {
     };
   }, [paramsKey, page]);
 
+  useEffect(() => {
+    const syncLatest = () => {
+      if (document.visibilityState && document.visibilityState === "hidden") return;
+      const currentFilters = readFiltersFromParams(searchParams);
+      api
+        .get("/counseller/students/", { params: { ...currentFilters, page } })
+        .then((r) => setData(r.data))
+        .catch(() => {});
+    };
+    window.addEventListener("focus", syncLatest);
+    document.addEventListener("visibilitychange", syncLatest);
+    return () => {
+      window.removeEventListener("focus", syncLatest);
+      document.removeEventListener("visibilitychange", syncLatest);
+    };
+  }, [paramsKey, page]);
+
   function updateStudentRow(updatedStudent) {
     setData((prev) =>
       prev
@@ -408,6 +425,7 @@ export default function CounsellerCandidates() {
                     <tr>
                       {[
                         "Candidate / Category",
+                        "Mobile No",
                         "Branch",
                         "Institution / College",
                         "Project",
@@ -456,6 +474,16 @@ export default function CounsellerCandidates() {
                             <small className="d-block text-secondary">
                               {s.register_number}
                             </small>
+                          </td>
+                          <td className="text-nowrap">
+                            {s.mobile_number ? (
+                              <span className="small fw-semibold text-dark">
+                                <i className="bi bi-telephone me-1 text-secondary"></i>
+                                {s.mobile_number}
+                              </span>
+                            ) : (
+                              <span className="text-secondary small">—</span>
+                            )}
                           </td>
                           <td>
                             <span className="badge bg-secondary-subtle text-dark border px-2 py-1">
@@ -566,6 +594,12 @@ export default function CounsellerCandidates() {
                                 <small className="text-success fw-semibold" style={{ fontSize: "0.7rem" }}>
                                   {s.status === "CERTIFICATE_ISSUED" ? "Certificate Issued" : "Appointment Issued"}
                                 </small>
+                                {s.certificate?.certificate_id && (
+                                  <small className="text-primary fw-semibold d-block" style={{ fontSize: "0.68rem" }}>
+                                    {s.certificate.certificate_id}
+                                    {s.certificate.generated_at ? ` · Updated ${dateLabel(s.certificate.generated_at)}` : ""}
+                                  </small>
+                                )}
                               </div>
                             ) : isRejected ? (
                               <span
