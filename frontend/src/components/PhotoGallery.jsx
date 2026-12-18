@@ -3,27 +3,6 @@ import { Images, Sparkles, X } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
 import './PhotoGallery.css';
 
-const DEFAULT_SHOWCASE_PHOTOS = [
-  {
-    id: 'default-1',
-    title: 'Wingroo Engineering & Internship Team',
-    caption: 'Collaborating on production software, AI tools, and live cohort projects.',
-    image_url: '/images/wingroo-internship-team.jpg',
-  },
-  {
-    id: 'default-2',
-    title: 'Hands-On Mentorship & Technical Labs',
-    caption: 'Industry-guided code reviews, architecture sessions, and practical sprints.',
-    image_url: '/images/internship-students-mentorship.jpg',
-  },
-  {
-    id: 'default-3',
-    title: 'Wingroo Innovation & Work Culture',
-    caption: 'Where aspiring developers and engineers build scalable digital products together.',
-    image_url: '/images/wingroo-careers-culture.jpg',
-  },
-];
-
 function resolvePhotoUrl(rawUrl) {
   const url = String(rawUrl || '').trim();
   if (!url) return '';
@@ -76,8 +55,9 @@ export default function PhotoGallery() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [lightboxPhoto]);
 
-  const activeItems = photos.length > 0 ? photos : DEFAULT_SHOWCASE_PHOTOS;
-  const trackItems = buildMarqueeTracks(activeItems);
+  if (!photos.length) return null;
+
+  const trackItems = buildMarqueeTracks(photos);
   const durationSec = Math.max(24, Math.round((trackItems.length / 2) * 5.5));
 
   return (
