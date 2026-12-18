@@ -156,6 +156,16 @@ export default function StudentDashboard() {
 
   useEffect(() => {
     loadProfile();
+    const syncOnReturn = () => {
+      if (document.visibilityState && document.visibilityState === "hidden") return;
+      loadProfile();
+    };
+    window.addEventListener("focus", syncOnReturn);
+    document.addEventListener("visibilitychange", syncOnReturn);
+    return () => {
+      window.removeEventListener("focus", syncOnReturn);
+      document.removeEventListener("visibilitychange", syncOnReturn);
+    };
   }, []);
 
   async function handleSaveProfile(e) {
@@ -689,7 +699,8 @@ export default function StudentDashboard() {
                     <strong>{data.certificate.certificate_id}</strong>
                   </p>
                   <p className="text-secondary">
-                    Issued {dateLabel(data.certificate.issue_date)} ·{" "}
+                    Issued {dateLabel(data.certificate.issue_date)}
+                    {data.certificate.generated_at ? ` · Updated ${dateLabel(data.certificate.generated_at)}` : ""} ·{" "}
                     <Status value={data.certificate.status} />
                   </p>
                   <CertificateActions cert={data.certificate} />

@@ -196,6 +196,45 @@ export default function Students() {
     }
   }
 
+  async function handleRegenerateCertificate(student) {
+    if (!student?.internship_id) return;
+    setActionBusy((prev) => ({ ...prev, [student.id]: true }));
+    setError("");
+    setSuccessMsg("");
+    try {
+      const res = await api.post(`/admin/certificates/regenerate/${student.internship_id}/`);
+      const certData = res.data?.certificate || res.data;
+      const updatedStudent = res.data?.student;
+      setSuccessMsg(
+        res.data?.message ||
+          `Certificate ${certData?.certificate_id || ""} regenerated for ${student.full_name}! Updated across Candidate Portal & Counseller Panel.`
+      );
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          results: sortCandidatesByStatus(
+            prev.results.map((cand) =>
+              cand.id === student.id
+                ? {
+                    ...cand,
+                    ...(updatedStudent || {}),
+                    status: "CERTIFICATE_ISSUED",
+                    certificate: certData,
+                  }
+                : cand
+            )
+          ),
+        };
+      });
+      refreshStudentsSilent();
+    } catch (e) {
+      setError(await errorText(e));
+    } finally {
+      setActionBusy((prev) => ({ ...prev, [student.id]: false }));
+    }
+  }
+
   async function handleDeleteCandidate(student) {
     if (!student?.id) return;
     setError("");
@@ -450,6 +489,7 @@ export default function Students() {
                     <tr>
                       {[
                         "Candidate / Category",
+                        "Mobile No",
                         "Branch",
                         "Institution / College",
                         "Project",
@@ -488,6 +528,16 @@ export default function Students() {
                           <small className="d-block text-secondary">
                             {s.register_number}
                           </small>
+                        </td>
+                        <td className="text-nowrap">
+                          {s.mobile_number ? (
+                            <span className="small fw-semibold text-dark">
+                              <i className="bi bi-telephone me-1 text-secondary"></i>
+                              {s.mobile_number}
+                            </span>
+                          ) : (
+                            <span className="text-secondary small">—</span>
+                          )}
                         </td>
                         <td>
                           <span className="badge bg-secondary-subtle text-dark border px-2 py-1">
@@ -618,7 +668,32 @@ export default function Students() {
                         </td>
                         <td>
                           {s.certificate ? (
-                            <Status value={s.certificate.status} />
+                            <div className="d-flex flex-column gap-1">
+                              <div className="d-flex align-items-center gap-1 flex-wrap">
+                                <Status value={s.certificate.status} />
+                                {s.certificate.certificate_id && (
+                                  <small className="text-secondary fw-semibold" style={{ fontSize: "0.7rem" }}>
+                                    {s.certificate.certificate_id}
+                                  </small>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-primary text-nowrap d-inline-flex align-items-center gap-1"
+                                style={{ fontSize: "0.72rem", padding: "2px 8px", width: "fit-content" }}
+                                title="Regenerate certificate with latest candidate & internship details"
+                                disabled={Boolean(actionBusy[s.id])}
+                                onClick={() => handleRegenerateCertificate(s)}
+                              >
+                                {actionBusy[s.id] ? (
+                                  <span className="spinner-border spinner-border-sm" />
+                                ) : (
+                                  <>
+                                    <i className="bi bi-arrow-clockwise"></i> Regenerate Certificate
+                                  </>
+                                )}
+                              </button>
+                            </div>
                           ) : (s.status === "IN_PROGRESS" || s.status === "APPROVED") && s.sent_to_admin && s.end_date ? (
                             <div className="d-flex flex-column gap-1">
                               <small className="text-success fw-semibold" style={{ fontSize: "0.72rem" }}>

@@ -2153,6 +2153,110 @@ class BackendQATestCase(unittest.TestCase):
         if os.path.exists(uploaded_file_path):
             os.remove(uploaded_file_path)
 
+    def test_36_regenerate_certificate_updates_candidate_and_counseller_and_mobile_no(self):
+        """
+        QA Test:
+        1) Admin & Counseller Candidates lists expose mobile_number
+        2) POST /api/admin/certificates/regenerate/<internship_id>/ regenerates PDF & snapshot
+        3) Candidate Portal (/api/student/profile/, /api/student/certificate/, download PDF)
+           and Counseller Panel (/api/counseller/students/) immediately reflect regenerated certificate
+        """
+        import time, uuid
+        from models import db, User
+        suffix = uuid.uuid4().hex[:6]
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        c_id, c_headers, _ = self._create_and_login_counseller(f"t36_c_{suffix}@wingrootech.com", "pass36", branch="100ft")
+        expected_code = self.app.config.get("CANDIDATE_REGISTRATION_CODE", "wingroo")
+        mobile = "9876501122"
+
+        # Register candidate
+        r_reg = self.client.post("/api/auth/register/", json={
+            "email": f"regen_{suffix}@wingroo.in",
+            "full_name": f"Initial Name {suffix}",
+            "password": "Pass@1234",
+            "confirm_password": "Pass@1234",
+            "candidate_code": expected_code,
+            "register_number": f"RGN{suffix.upper()}",
+            "branch": "100ft",
+            "start_date": "2026-12-01",
+            "mobile_number": mobile,
+            "college_name": "KCT",
+            "department": "CSE",
+            "course": "B.E",
+            "project_name": "Initial AI Project",
+        })
+        self.assertEqual(r_reg.status_code, 201, r_reg.get_data(as_text=True))
+        reg_json = r_reg.get_json()
+        uid = reg_json["user"]["id"]
+        stu_headers = {"Authorization": f"Bearer {reg_json['access']}"}
+
+        # Counseller sets end_date + Send to Admin, Admin approves, generates initial certificate
+        self.assertEqual(
+            self.client.post(
+                f"/api/counseller/students/{uid}/send-to-admin/",
+                json={"payment_method": "UPI", "payment_amount": "500", "end_date": "2026-12-15"},
+                headers=c_headers,
+            ).status_code,
+            200,
+        )
+        self.assertEqual(self.client.post(f"/api/admin/students/{uid}/approve/", headers=admin_headers).status_code, 200)
+
+        adm_row = self.client.get(f"/api/admin/students/{uid}/", headers=admin_headers).get_json()
+        self.assertEqual(adm_row["mobile_number"], mobile)
+        iid = adm_row["internship_id"]
+
+        gen_res = self.client.post(f"/api/admin/certificates/generate/{iid}/", headers=admin_headers)
+        self.assertEqual(gen_res.status_code, 201, gen_res.get_data(as_text=True))
+        orig_cert_id = gen_res.get_json()["certificate_id"]
+
+        # Admin edits student full_name and project_name
+        updated_name = f"Updated Regen {suffix}"
+        updated_proj = "Updated GenAI Project"
+        self.assertEqual(
+            self.client.put(
+                f"/api/admin/students/{uid}/",
+                json={"full_name": updated_name, "project_name": updated_proj},
+                headers=admin_headers,
+            ).status_code,
+            200,
+        )
+
+        # Regenerate certificate
+        time.sleep(0.05)
+        regen_res = self.client.post(f"/api/admin/certificates/regenerate/{iid}/", headers=admin_headers)
+        self.assertEqual(regen_res.status_code, 200, regen_res.get_data(as_text=True))
+        regen_json = regen_res.get_json()
+        self.assertTrue(regen_json["success"])
+        self.assertEqual(regen_json["certificate"]["certificate_id"], orig_cert_id)
+        self.assertEqual(regen_json["certificate"]["student_name"], updated_name)
+        self.assertEqual(regen_json["certificate"]["project_name"], updated_proj)
+        self.assertIsNotNone(regen_json["certificate"].get("generated_at"))
+
+        # Candidate Portal reflects regenerated certificate and serves PDF
+        stu_prof = self.client.get("/api/student/profile/", headers=stu_headers).get_json()
+        self.assertEqual(stu_prof["certificate"]["student_name"], updated_name)
+        self.assertEqual(stu_prof["certificate"]["project_name"], updated_proj)
+        cert_pk = stu_prof["certificate"]["id"]
+        dl_res = self.client.get(f"/api/certificates/{cert_pk}/download/", headers=stu_headers)
+        self.assertEqual(dl_res.status_code, 200)
+        self.assertIn(b"%PDF", dl_res.data[:16])
+
+        # Counseller Panel reflects mobile_number & regenerated certificate
+        cns_list = self.client.get(f"/api/counseller/students/?search={suffix}", headers=c_headers).get_json()["results"]
+        self.assertEqual(len(cns_list), 1)
+        self.assertEqual(cns_list[0]["mobile_number"], mobile)
+        self.assertEqual(cns_list[0]["certificate"]["certificate_id"], orig_cert_id)
+        self.assertEqual(cns_list[0]["certificate"]["student_name"], updated_name)
+        self.assertIsNotNone(cns_list[0]["certificate"].get("generated_at"))
+
+        # Cleanup
+        with self.app.app_context():
+            for del_id in (uid, c_id):
+                u = User.query.filter_by(id=del_id).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(BackendQATestCase)

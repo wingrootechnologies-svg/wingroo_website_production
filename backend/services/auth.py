@@ -169,6 +169,7 @@ def certificate_data(cert):
         "id": cert.id,
         "certificate_id": cert.certificate_id,
         "issue_date": cert.issue_date.isoformat() if cert.issue_date else None,
+        "generated_at": cert.generated_at.isoformat() if getattr(cert, "generated_at", None) else None,
         "status": cert.status,
         "verification_url": f"/verify/{cert.verification_token}",
         "student_name": cert.snapshot.get("student_name") if cert.snapshot else None,
