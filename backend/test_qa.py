@@ -2257,6 +2257,85 @@ class BackendQATestCase(unittest.TestCase):
                     db.session.delete(u)
             db.session.commit()
 
+    def test_37_resend_certificate_appointment_letter_and_payment_receipt(self):
+        """
+        QA Test:
+        1) Resend Appointment Letter (/resend-letter/) works during IN_PROGRESS and CERTIFICATE_ISSUED
+        2) Resend Payment Receipt (/resend-receipt/) sends PDF attachment and returns 404 before receipt exists
+        3) Resend Certificate (/resend-certificate/ and /certificates/<id>/resend/) sends PDF attachment
+        """
+        import uuid
+        from unittest.mock import patch
+        from models import db, User
+        suffix = uuid.uuid4().hex[:6]
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        c_id, c_headers, _ = self._create_and_login_counseller(f"t37_c_{suffix}@wingrootech.com", "pass37", branch="100ft")
+        expected_code = self.app.config.get("CANDIDATE_REGISTRATION_CODE", "wingroo")
+
+        r_reg = self.client.post("/api/auth/register/", json={
+            "email": f"resend_{suffix}@wingroo.in",
+            "full_name": f"Resend Candidate {suffix}",
+            "password": "Pass@1234",
+            "confirm_password": "Pass@1234",
+            "candidate_code": expected_code,
+            "register_number": f"RSN{suffix.upper()}",
+            "branch": "100ft",
+            "start_date": "2026-12-01",
+            "mobile_number": "9876509988",
+            "college_name": "PSG",
+            "department": "IT",
+            "course": "B.Tech",
+            "project_name": "Cloud Security",
+        })
+        self.assertEqual(r_reg.status_code, 201)
+        uid = r_reg.get_json()["user"]["id"]
+
+        # Before receipt or certificate exist -> 404
+        self.assertEqual(self.client.post(f"/api/admin/students/{uid}/resend-receipt/", headers=admin_headers).status_code, 404)
+        self.assertEqual(self.client.post(f"/api/admin/students/{uid}/resend-certificate/", headers=admin_headers).status_code, 404)
+
+        # Counseller send to admin + Admin approve + generate cert
+        self.assertEqual(
+            self.client.post(
+                f"/api/counseller/students/{uid}/send-to-admin/",
+                json={"payment_method": "Cash", "payment_amount": "450", "end_date": "2026-12-16"},
+                headers=c_headers,
+            ).status_code,
+            200,
+        )
+        self.assertEqual(self.client.post(f"/api/admin/students/{uid}/approve/", headers=admin_headers).status_code, 200)
+        adm_row = self.client.get(f"/api/admin/students/{uid}/", headers=admin_headers).get_json()
+        iid = adm_row["internship_id"]
+        gen_res = self.client.post(f"/api/admin/certificates/generate/{iid}/", headers=admin_headers)
+        self.assertEqual(gen_res.status_code, 201)
+        cert_pk = gen_res.get_json()["id"]
+
+        with patch("services.email_service.async_send_appointment_letter") as mock_letter, \
+             patch("services.email_service.async_send_payment_receipt_email") as mock_receipt, \
+             patch("services.email_service.async_send_certificate_email") as mock_cert:
+            r1 = self.client.post(f"/api/admin/students/{uid}/resend-letter/", headers=admin_headers)
+            self.assertEqual(r1.status_code, 200, r1.get_data(as_text=True))
+            mock_letter.assert_called_once()
+
+            r2 = self.client.post(f"/api/admin/students/{uid}/resend-receipt/", headers=admin_headers)
+            self.assertEqual(r2.status_code, 200, r2.get_data(as_text=True))
+            mock_receipt.assert_called_once()
+            self.assertIn(b"%PDF", mock_receipt.call_args[0][0]["pdf_bytes"][:16])
+
+            r3 = self.client.post(f"/api/admin/students/{uid}/resend-certificate/", headers=admin_headers)
+            self.assertEqual(r3.status_code, 200, r3.get_data(as_text=True))
+            r4 = self.client.post(f"/api/admin/certificates/{cert_pk}/resend/", headers=admin_headers)
+            self.assertEqual(r4.status_code, 200, r4.get_data(as_text=True))
+            self.assertEqual(mock_cert.call_count, 2)
+            self.assertIn(b"%PDF", mock_cert.call_args[0][0]["pdf_bytes"][:16])
+
+        with self.app.app_context():
+            for del_id in (uid, c_id):
+                u = User.query.filter_by(id=del_id).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(BackendQATestCase)

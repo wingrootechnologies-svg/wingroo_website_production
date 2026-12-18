@@ -91,6 +91,19 @@ export default function Certificates() {
       setBusy(false);
     }
   }
+  async function resendCertificateEmail(c) {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const res = await api.post(`/admin/certificates/${c.id}/resend/`);
+      setMessage(res.data?.message || `Certificate ${c.certificate_id} resent to candidate email.`);
+    } catch (e) {
+      setError(await errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <>
       <div className="eyebrow">ISSUED RECORDS</div>
@@ -220,6 +233,13 @@ export default function Certificates() {
                             onClick={() => download(c)}
                           >
                             Download
+                          </button>
+                          <button
+                            className="btn btn-sm btn-outline-secondary"
+                            disabled={busy || c.status === "REVOKED"}
+                            onClick={() => resendCertificateEmail(c)}
+                          >
+                            Resend Email
                           </button>
                           {c.status === "VALID" && (
                             <button
