@@ -7,6 +7,7 @@ import Services from './components/Services'
 import Internship from './components/Internship'
 import Careers from './components/Careers'
 import Events from './components/Events'
+import PhotoGallery from './components/PhotoGallery'
 import Portfolio from './components/Portfolio'
 import WhyWingroo from './components/WhyWingroo'
 import Reviews from './components/Reviews'
@@ -90,6 +91,7 @@ function LandingPage() {
         <Portfolio key={`portfolio-${dataVersion}`} />
         <Internship onOpenStudentPortal={handleOpenStudent} />
         <Events key={`events-${dataVersion}`} onOpenStudentPortal={handleOpenStudent} />
+        <PhotoGallery key={`gallery-${dataVersion}`} />
         <WhyWingroo />
         <Reviews />
         <AEOKnowledgeHub />

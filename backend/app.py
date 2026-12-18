@@ -12,6 +12,7 @@ from routes.events import events_bp
 from routes.admin import admin_bp
 from routes.upload import upload_bp
 from routes.careers import careers_bp
+from routes.gallery import gallery_bp
 from routes.auth import auth_bp
 from routes.student import student_bp
 from routes.cert_admin import cert_admin_bp
@@ -79,6 +80,7 @@ def create_app():
     app.register_blueprint(admin_bp)
     app.register_blueprint(upload_bp)
     app.register_blueprint(careers_bp)
+    app.register_blueprint(gallery_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(student_bp)
     app.register_blueprint(cert_admin_bp)
