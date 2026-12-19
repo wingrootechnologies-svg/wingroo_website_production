@@ -142,6 +142,36 @@ export default function Students() {
     }
   }
 
+  async function handleResendReceipt(studentId) {
+    if (!studentId) return;
+    setActionBusy((prev) => ({ ...prev, [studentId]: true }));
+    setError("");
+    setSuccessMsg("");
+    try {
+      const res = await api.post(`/admin/students/${studentId}/resend-receipt/`);
+      setSuccessMsg(res.data?.message || "Payment receipt has been resent to candidate email.");
+    } catch (e) {
+      setError(await errorText(e));
+    } finally {
+      setActionBusy((prev) => ({ ...prev, [studentId]: false }));
+    }
+  }
+
+  async function handleResendCertificate(studentId) {
+    if (!studentId) return;
+    setActionBusy((prev) => ({ ...prev, [studentId]: true }));
+    setError("");
+    setSuccessMsg("");
+    try {
+      const res = await api.post(`/admin/students/${studentId}/resend-certificate/`);
+      setSuccessMsg(res.data?.message || "Certificate has been resent to candidate email.");
+    } catch (e) {
+      setError(await errorText(e));
+    } finally {
+      setActionBusy((prev) => ({ ...prev, [studentId]: false }));
+    }
+  }
+
   async function handleViewLetter(studentId) {
     if (!studentId) return;
     setError("");
@@ -183,6 +213,45 @@ export default function Students() {
             prev.results.map((cand) =>
               cand.id === student.id
                 ? { ...cand, status: "CERTIFICATE_ISSUED", certificate: certData }
+                : cand
+            )
+          ),
+        };
+      });
+      refreshStudentsSilent();
+    } catch (e) {
+      setError(await errorText(e));
+    } finally {
+      setActionBusy((prev) => ({ ...prev, [student.id]: false }));
+    }
+  }
+
+  async function handleRegenerateCertificate(student) {
+    if (!student?.internship_id) return;
+    setActionBusy((prev) => ({ ...prev, [student.id]: true }));
+    setError("");
+    setSuccessMsg("");
+    try {
+      const res = await api.post(`/admin/certificates/regenerate/${student.internship_id}/`);
+      const certData = res.data?.certificate || res.data;
+      const updatedStudent = res.data?.student;
+      setSuccessMsg(
+        res.data?.message ||
+          `Certificate ${certData?.certificate_id || ""} regenerated for ${student.full_name}! Updated across Candidate Portal & Counseller Panel.`
+      );
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          results: sortCandidatesByStatus(
+            prev.results.map((cand) =>
+              cand.id === student.id
+                ? {
+                    ...cand,
+                    ...(updatedStudent || {}),
+                    status: "CERTIFICATE_ISSUED",
+                    certificate: certData,
+                  }
                 : cand
             )
           ),
@@ -450,6 +519,7 @@ export default function Students() {
                     <tr>
                       {[
                         "Candidate / Category",
+                        "Mobile No",
                         "Branch",
                         "Institution / College",
                         "Project",
@@ -488,6 +558,16 @@ export default function Students() {
                           <small className="d-block text-secondary">
                             {s.register_number}
                           </small>
+                        </td>
+                        <td className="text-nowrap">
+                          {s.mobile_number ? (
+                            <span className="small fw-semibold text-dark">
+                              <i className="bi bi-telephone me-1 text-secondary"></i>
+                              {s.mobile_number}
+                            </span>
+                          ) : (
+                            <span className="text-secondary small">—</span>
+                          )}
                         </td>
                         <td>
                           <span className="badge bg-secondary-subtle text-dark border px-2 py-1">
@@ -558,11 +638,15 @@ export default function Students() {
                                 </button>
                               </div>
                             </div>
-                          ) : s.status === "APPROVED" || s.status === "IN_PROGRESS" ? (
+                          ) : (s.status === "APPROVED" || s.status === "IN_PROGRESS" || s.status === "CERTIFICATE_ISSUED" || s.status === "COMPLETED") ? (
                             <div className="d-flex flex-column gap-1">
-                              <span className="badge text-bg-success mb-1 d-inline-flex align-items-center gap-1" style={{ width: "fit-content", fontSize: "0.75rem" }}>
-                                <i className="bi bi-check-circle-fill"></i> {s.status === "APPROVED" ? "Approved" : "In Progress"}
-                              </span>
+                              {(s.status === "CERTIFICATE_ISSUED" || s.status === "COMPLETED") ? (
+                                <Status value={s.status} />
+                              ) : (
+                                <span className="badge text-bg-success mb-1 d-inline-flex align-items-center gap-1" style={{ width: "fit-content", fontSize: "0.75rem" }}>
+                                  <i className="bi bi-check-circle-fill"></i> {s.status === "APPROVED" ? "Approved" : "In Progress"}
+                                </span>
+                              )}
                               <div className="d-flex gap-1 flex-wrap">
                                 <button
                                   type="button"
@@ -618,7 +702,44 @@ export default function Students() {
                         </td>
                         <td>
                           {s.certificate ? (
-                            <Status value={s.certificate.status} />
+                            <div className="d-flex flex-column gap-1">
+                              <div className="d-flex align-items-center gap-1 flex-wrap">
+                                <Status value={s.certificate.status} />
+                                {s.certificate.certificate_id && (
+                                  <small className="text-secondary fw-semibold" style={{ fontSize: "0.7rem" }}>
+                                    {s.certificate.certificate_id}
+                                  </small>
+                                )}
+                              </div>
+                              <div className="d-flex gap-1 flex-wrap">
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-primary text-nowrap d-inline-flex align-items-center gap-1"
+                                  style={{ fontSize: "0.72rem", padding: "2px 8px", width: "fit-content" }}
+                                  title="Regenerate certificate with latest candidate & internship details"
+                                  disabled={Boolean(actionBusy[s.id])}
+                                  onClick={() => handleRegenerateCertificate(s)}
+                                >
+                                  {actionBusy[s.id] ? (
+                                    <span className="spinner-border spinner-border-sm" />
+                                  ) : (
+                                    <>
+                                      <i className="bi bi-arrow-clockwise"></i> Regenerate Certificate
+                                    </>
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-secondary text-nowrap d-inline-flex align-items-center gap-1"
+                                  style={{ fontSize: "0.72rem", padding: "2px 8px", width: "fit-content" }}
+                                  title="Resend Official Certificate PDF to Candidate Email"
+                                  disabled={Boolean(actionBusy[s.id])}
+                                  onClick={() => handleResendCertificate(s.id)}
+                                >
+                                  <i className="bi bi-envelope-check"></i> Resend Email
+                                </button>
+                              </div>
+                            </div>
                           ) : (s.status === "IN_PROGRESS" || s.status === "APPROVED") && s.sent_to_admin && s.end_date ? (
                             <div className="d-flex flex-column gap-1">
                               <small className="text-success fw-semibold" style={{ fontSize: "0.72rem" }}>
@@ -657,14 +778,26 @@ export default function Students() {
                               <small className="fw-semibold text-dark text-nowrap" style={{ fontSize: "0.75rem" }}>
                                 {s.receipt_number}
                               </small>
-                              <button
-                                type="button"
-                                className="btn btn-outline-success btn-sm text-nowrap d-inline-flex align-items-center gap-1"
-                                style={{ fontSize: "0.72rem", padding: "2px 7px", width: "fit-content" }}
-                                onClick={() => handleViewReceipt(s.id)}
-                              >
-                                <i className="bi bi-receipt"></i> View Receipt
-                              </button>
+                              <div className="d-flex gap-1 flex-wrap">
+                                <button
+                                  type="button"
+                                  className="btn btn-outline-success btn-sm text-nowrap d-inline-flex align-items-center gap-1"
+                                  style={{ fontSize: "0.72rem", padding: "2px 7px", width: "fit-content" }}
+                                  onClick={() => handleViewReceipt(s.id)}
+                                >
+                                  <i className="bi bi-receipt"></i> View Receipt
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-outline-secondary btn-sm text-nowrap d-inline-flex align-items-center gap-1"
+                                  style={{ fontSize: "0.72rem", padding: "2px 7px", width: "fit-content" }}
+                                  title="Resend Payment Receipt PDF to Candidate Email"
+                                  disabled={Boolean(actionBusy[s.id])}
+                                  onClick={() => handleResendReceipt(s.id)}
+                                >
+                                  <i className="bi bi-envelope-check"></i> Resend Email
+                                </button>
+                              </div>
                             </div>
                           ) : (
                             <span className="badge text-bg-light text-secondary border" style={{ fontSize: "0.72rem" }}>

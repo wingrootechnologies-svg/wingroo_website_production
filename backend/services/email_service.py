@@ -5,6 +5,7 @@ import threading
 from datetime import datetime
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+from email.mime.application import MIMEApplication
 
 from config import Config
 
@@ -886,6 +887,178 @@ def async_send_counseller_credentials(counseller_data):
         args=(dict(counseller_data),),
         daemon=True,
         name=f"CounsellerCreds-{counseller_data.get('email', 'unknown')}"
+    )
+    thread.start()
+    return thread
+
+
+def _send_email_with_optional_pdf(recipient_email, subject, plain_text, html_content, pdf_bytes=None, pdf_filename=None):
+    """Shared SMTP dispatch helper supporting plain/HTML body and an optional PDF attachment."""
+    cfg = get_email_config()
+    sender_email = cfg["smtp_email"]
+    sender_password = cfg["smtp_password"]
+
+    if not sender_email or not sender_password:
+        logger.warning("[Email Service] SMTP credentials not configured. Skipping email.")
+        return False, "SMTP credentials missing"
+
+    if not recipient_email or "@" not in recipient_email:
+        return False, "Invalid recipient email address"
+
+    msg = MIMEMultipart("mixed")
+    msg["Subject"] = subject
+    msg["From"] = f"Wingroo Technologies <{sender_email}>"
+    msg["To"] = recipient_email
+    msg["Reply-To"] = "hr@wingrootechnologies.com"
+
+    alt_part = MIMEMultipart("alternative")
+    alt_part.attach(MIMEText(plain_text, "plain", "utf-8"))
+    alt_part.attach(MIMEText(html_content, "html", "utf-8"))
+    msg.attach(alt_part)
+
+    if pdf_bytes:
+        att = MIMEApplication(pdf_bytes, _subtype="pdf")
+        fname = pdf_filename or "Wingroo-Document.pdf"
+        att.add_header("Content-Disposition", "attachment", filename=fname)
+        msg.attach(att)
+
+    try:
+        server = create_smtp_connection(cfg["smtp_server"], cfg["smtp_port"], sender_email, sender_password)
+        server.sendmail(sender_email, [recipient_email], msg.as_string())
+        server.quit()
+        logger.info(f"[Email Service Success] '{subject}' delivered to {recipient_email}")
+        return True, "Email delivered successfully."
+    except Exception as e:
+        logger.error(f"[Email Service Error] Failed sending '{subject}' to {recipient_email}: {e}")
+        return False, str(e)
+
+
+def send_payment_receipt_email(receipt_data):
+    """Send or resend official Internship Payment Receipt email (with PDF attachment) to candidate."""
+    candidate_email = (receipt_data.get("email") or "").strip()
+    candidate_name = receipt_data.get("name") or "Candidate"
+    receipt_no = receipt_data.get("receipt_number") or ""
+    branch = receipt_data.get("branch") or "100ft"
+    method = receipt_data.get("payment_method") or "Recorded"
+    amount = receipt_data.get("payment_amount") or "0"
+    amount_disp = "Not needed" if str(amount).strip().lower() == "not needed" else f"Rs. {amount}"
+    portal_url = "https://wingrootechnologies.com/internship/login"
+
+    subject = f"Wingroo Payment Receipt ({receipt_no}) - {candidate_name}"
+    plain_text = (
+        f"Dear {candidate_name},\n\n"
+        f"Please find attached your official Payment Receipt from Wingroo Technologies.\n\n"
+        f"Receipt No: {receipt_no}\n"
+        f"Branch: {branch}\n"
+        f"Payment Method: {method}\n"
+        f"Amount: {amount_disp}\n\n"
+        f"Candidate Portal: {portal_url}\n\n"
+        f"Warm regards,\nWingroo Technologies Team\n"
+    )
+    html_content = f"""<!DOCTYPE html>
+<html>
+<body style="font-family: Arial, Helvetica, sans-serif; color: #1e293b; background: #f8fafc; padding: 24px;">
+  <div style="max-width: 580px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 28px;">
+    <h2 style="margin: 0 0 8px 0; color: #1e1b4b;">Official Payment Receipt</h2>
+    <p style="margin: 0 0 18px 0; color: #475569; font-size: 14px;">
+      Dear <strong>{candidate_name}</strong>, please find your official payment receipt attached with this email.
+    </p>
+    <div style="background: #f0fdf4; border-left: 4px solid #16a34a; border-radius: 6px; padding: 16px; margin-bottom: 20px; font-size: 14px; line-height: 1.7;">
+      <div><strong>Receipt Number:</strong> {receipt_no}</div>
+      <div><strong>Branch:</strong> {branch}</div>
+      <div><strong>Payment Method:</strong> {method}</div>
+      <div><strong>Amount:</strong> {amount_disp}</div>
+    </div>
+    <a href="{portal_url}" target="_blank" style="display: inline-block; background: #16a34a; color: #ffffff; padding: 10px 20px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px;">
+      View in Candidate Portal &rarr;
+    </a>
+  </div>
+</body>
+</html>"""
+
+    return _send_email_with_optional_pdf(
+        candidate_email,
+        subject,
+        plain_text,
+        html_content,
+        pdf_bytes=receipt_data.get("pdf_bytes"),
+        pdf_filename=receipt_data.get("pdf_filename"),
+    )
+
+
+def async_send_payment_receipt_email(receipt_data):
+    thread = threading.Thread(
+        target=send_payment_receipt_email,
+        args=(dict(receipt_data),),
+        daemon=True,
+        name=f"ReceiptMail-{receipt_data.get('email', 'unknown')}"
+    )
+    thread.start()
+    return thread
+
+
+def send_certificate_email(cert_data):
+    """Send or resend official Internship Completion Certificate email (with PDF attachment) to candidate."""
+    candidate_email = (cert_data.get("email") or "").strip()
+    candidate_name = cert_data.get("student_name") or "Candidate"
+    cert_id = cert_data.get("certificate_id") or ""
+    project_name = cert_data.get("project_name") or "Internship Program"
+    issue_date = cert_data.get("issue_date") or ""
+    verify_url = cert_data.get("verification_url") or "https://wingrootechnologies.com/internship/verify"
+    portal_url = "https://wingrootechnologies.com/internship/login"
+
+    subject = f"Wingroo Internship Certificate ({cert_id}) - {candidate_name}"
+    plain_text = (
+        f"Dear {candidate_name},\n\n"
+        f"Congratulations! Please find attached your official Wingroo Technologies Internship Certificate.\n\n"
+        f"Certificate ID: {cert_id}\n"
+        f"Project: {project_name}\n"
+        f"Issue Date: {issue_date}\n"
+        f"Verify Online: {verify_url}\n"
+        f"Candidate Portal: {portal_url}\n\n"
+        f"Warm regards,\nWingroo Technologies Team\n"
+    )
+    html_content = f"""<!DOCTYPE html>
+<html>
+<body style="font-family: Arial, Helvetica, sans-serif; color: #1e293b; background: #f8fafc; padding: 24px;">
+  <div style="max-width: 580px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 28px;">
+    <h2 style="margin: 0 0 8px 0; color: #1e1b4b;">Official Internship Certificate</h2>
+    <p style="margin: 0 0 18px 0; color: #475569; font-size: 14px;">
+      Dear <strong>{candidate_name}</strong>, please find attached your official internship completion certificate from Wingroo Technologies.
+    </p>
+    <div style="background: #eef2ff; border-left: 4px solid #4f46e5; border-radius: 6px; padding: 16px; margin-bottom: 20px; font-size: 14px; line-height: 1.7;">
+      <div><strong>Certificate ID:</strong> {cert_id}</div>
+      <div><strong>Project / Domain:</strong> {project_name}</div>
+      <div><strong>Issue Date:</strong> {issue_date}</div>
+    </div>
+    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+      <a href="{verify_url}" target="_blank" style="display: inline-block; background: #4f46e5; color: #ffffff; padding: 10px 18px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px;">
+        Verify Certificate &rarr;
+      </a>
+      <a href="{portal_url}" target="_blank" style="display: inline-block; background: #0f172a; color: #ffffff; padding: 10px 18px; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 14px;">
+        Candidate Portal
+      </a>
+    </div>
+  </div>
+</body>
+</html>"""
+
+    return _send_email_with_optional_pdf(
+        candidate_email,
+        subject,
+        plain_text,
+        html_content,
+        pdf_bytes=cert_data.get("pdf_bytes"),
+        pdf_filename=cert_data.get("pdf_filename"),
+    )
+
+
+def async_send_certificate_email(cert_data):
+    thread = threading.Thread(
+        target=send_certificate_email,
+        args=(dict(cert_data),),
+        daemon=True,
+        name=f"CertMail-{cert_data.get('email', 'unknown')}"
     )
     thread.start()
     return thread

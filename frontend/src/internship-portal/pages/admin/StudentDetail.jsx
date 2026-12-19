@@ -292,7 +292,7 @@ export default function StudentDetail() {
             </>
           )}
 
-          {(data.status === "APPROVED" || data.status === "IN_PROGRESS") && (
+          {(data.status === "APPROVED" || data.status === "IN_PROGRESS" || data.status === "CERTIFICATE_ISSUED" || data.status === "COMPLETED") && (
             <>
               <button
                 className="btn btn-outline-secondary d-flex align-items-center gap-2"
@@ -338,17 +338,32 @@ export default function StudentDetail() {
           )}
 
           {data.sent_to_admin && data.receipt_number && (
-            <button
-              type="button"
-              className="btn btn-outline-success d-flex align-items-center gap-2"
-              disabled={busy}
-              onClick={showPaymentReceipt}
-            >
-              <i className="bi bi-receipt"></i> Payment Receipt ({data.receipt_number})
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn btn-outline-success d-flex align-items-center gap-2"
+                disabled={busy}
+                onClick={showPaymentReceipt}
+              >
+                <i className="bi bi-receipt"></i> Payment Receipt ({data.receipt_number})
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline-secondary d-flex align-items-center gap-2"
+                disabled={busy}
+                onClick={() =>
+                  perform(
+                    () => api.post(`/admin/students/${data.id}/resend-receipt/`),
+                    `Payment receipt (${data.receipt_number}) resent to candidate email.`,
+                  )
+                }
+              >
+                <i className="bi bi-envelope-check"></i> Resend Payment Receipt
+              </button>
+            </>
           )}
 
-          {!data.certificate && (
+          {!data.certificate ? (
             <>
               <button
                 className="btn btn-outline-primary"
@@ -364,6 +379,36 @@ export default function StudentDetail() {
                 onClick={handleStartGenerate}
               >
                 <i className="bi bi-patch-check me-1"></i> Generate certificate
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn btn-outline-primary d-flex align-items-center gap-2"
+                disabled={busy}
+                onClick={() =>
+                  perform(
+                    () => api.post(`/admin/certificates/regenerate/${data.internship_id}/`),
+                    "Certificate regenerated successfully! Updated in Candidate Portal & Counseller Panel.",
+                  )
+                }
+              >
+                <i className="bi bi-arrow-clockwise"></i>
+                {busy ? "Regenerating…" : "Regenerate Certificate"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline-secondary d-flex align-items-center gap-2"
+                disabled={busy}
+                onClick={() =>
+                  perform(
+                    () => api.post(`/admin/students/${data.id}/resend-certificate/`),
+                    `Certificate (${data.certificate.certificate_id}) resent to candidate email.`,
+                  )
+                }
+              >
+                <i className="bi bi-envelope-check"></i> Resend Certificate Email
               </button>
             </>
           )}
@@ -696,7 +741,36 @@ export default function StudentDetail() {
           <p className="text-secondary">
             Certificate is active and published. The candidate can now download and view this certificate.
           </p>
-          <CertificateActions cert={data.certificate} />
+          <div className="d-flex flex-wrap align-items-center gap-2">
+            <CertificateActions cert={data.certificate} />
+            <button
+              type="button"
+              className="btn btn-outline-primary d-inline-flex align-items-center gap-1"
+              disabled={busy}
+              onClick={() =>
+                perform(
+                  () => api.post(`/admin/certificates/regenerate/${data.internship_id}/`),
+                  "Certificate regenerated successfully! Updated in Candidate Portal & Counseller Panel.",
+                )
+              }
+            >
+              <i className="bi bi-arrow-clockwise"></i>
+              {busy ? "Regenerating…" : "Regenerate Certificate"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline-secondary d-inline-flex align-items-center gap-1"
+              disabled={busy}
+              onClick={() =>
+                perform(
+                  () => api.post(`/admin/students/${data.id}/resend-certificate/`),
+                  `Certificate (${data.certificate.certificate_id}) resent to candidate email.`,
+                )
+              }
+            >
+              <i className="bi bi-envelope-check"></i> Resend Email
+            </button>
+          </div>
         </section>
       )}
 

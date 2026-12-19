@@ -5,7 +5,7 @@ from flask import Blueprint, request, jsonify, make_response, current_app, g
 from models import db, User, StudentProfile, Internship, Certificate, WebsiteLeadTracking
 from services.auth import admin_required, counseller_required, student_data, certificate_data, ensure_student_records
 from services.pdf import snapshot_data, render_certificate_pdf
-from services.certificate import generate_certificate
+from services.certificate import generate_certificate, regenerate_certificate
 from services.storage import save_base64_file
 
 cert_admin_bp = Blueprint("cert_admin", __name__)
@@ -584,6 +584,98 @@ def issue(pk):
         return jsonify({"detail": f"Generation failed: {str(e)}"}), 500
 
 
+@cert_admin_bp.route("/api/admin/certificates/regenerate/<int:pk>/", methods=["POST"])
+@cert_admin_bp.route("/api/admin/certificates/regenerate/<int:pk>", methods=["POST"])
+@admin_required
+def regenerate(pk):
+    host_url = request.host_url.rstrip("/")
+    internship = Internship.query.get(pk) or resolve_target_internship(pk)
+    if not internship:
+        return jsonify({"detail": "Internship not found."}), 404
+    try:
+        cert = regenerate_certificate(internship.id)
+        return jsonify({
+            "success": True,
+            "message": f"Certificate {cert.certificate_id} regenerated successfully!",
+            "certificate": certificate_data(cert),
+            "student": student_data(internship.student, host_url),
+        }), 200
+    except ValueError as e:
+        return jsonify({"detail": str(e)}), 400
+    except Exception as e:
+        return jsonify({"detail": f"Regeneration failed: {str(e)}"}), 500
+
+
+def _load_or_render_certificate_pdf_bytes(cert):
+    """Load existing certificate PDF from disk/S3, or re-render if missing."""
+    import os
+    media_folder = current_app.config.get("MEDIA_FOLDER", "uploads")
+    if cert.pdf_file:
+        pdf_path = os.path.join(media_folder, cert.pdf_file)
+        if not os.path.isfile(pdf_path):
+            try:
+                from services.storage import download_from_s3
+                download_from_s3(cert.pdf_file, pdf_path)
+            except Exception:
+                pass
+        if os.path.isfile(pdf_path):
+            with open(pdf_path, "rb") as f:
+                return f.read()
+
+    snap = cert.snapshot or snapshot_data(cert.internship)
+    verify_url = f"{current_app.config['FRONTEND_BASE_URL']}/verify/{cert.verification_token}"
+    return render_certificate_pdf(snap, cert.issue_date or date.today(), cert.certificate_id, verify_url)
+
+
+@cert_admin_bp.route("/api/admin/students/<int:pk>/resend-certificate/", methods=["POST"])
+@cert_admin_bp.route("/api/admin/internships/<int:pk>/resend-certificate/", methods=["POST"])
+@cert_admin_bp.route("/api/admin/certificates/<int:pk>/resend/", methods=["POST"])
+@cert_admin_bp.route("/api/admin/certificates/<int:pk>/resend", methods=["POST"])
+@admin_required
+def resend_certificate(pk):
+    host_url = request.host_url.rstrip("/")
+    cert = None
+    if "/certificates/" in request.path:
+        cert = Certificate.query.get(pk)
+    if not cert:
+        internship = resolve_target_internship(pk)
+        cert = internship.certificate if internship else None
+    else:
+        internship = cert.internship
+
+    if not cert or not internship or not internship.student:
+        return jsonify({"detail": "Issued certificate not found for this candidate."}), 404
+
+    user = internship.student
+    if not user.email or "@" not in user.email:
+        return jsonify({"detail": "Candidate does not have a valid email address."}), 400
+
+    try:
+        from services.filename_utils import build_wingroo_pdf_filename
+        from services.email_service import async_send_certificate_email
+        pdf_bytes = _load_or_render_certificate_pdf_bytes(cert)
+        fname = build_wingroo_pdf_filename("Certificate", user.full_name)
+        verify_url = f"{current_app.config['FRONTEND_BASE_URL']}/internship/verify/{cert.verification_token}"
+        async_send_certificate_email({
+            "student_name": user.full_name,
+            "email": user.email,
+            "certificate_id": cert.certificate_id,
+            "project_name": (cert.snapshot or {}).get("project_name") or internship.project_name or "",
+            "issue_date": cert.issue_date.isoformat() if cert.issue_date else "",
+            "verification_url": verify_url,
+            "pdf_bytes": pdf_bytes,
+            "pdf_filename": fname,
+        })
+        return jsonify({
+            "success": True,
+            "message": f"Certificate ({cert.certificate_id}) has been resent to {user.email}.",
+            "student": student_data(user, host_url),
+            "certificate": certificate_data(cert),
+        }), 200
+    except Exception as mail_err:
+        return jsonify({"detail": f"Failed to resend certificate email: {str(mail_err)}"}), 500
+
+
 @cert_admin_bp.route("/api/admin/certificates/<int:pk>/revoke/", methods=["PATCH"])
 @admin_required
 def revoke(pk):
@@ -1095,6 +1187,53 @@ def admin_student_receipt(pk):
     response.headers["Content-Disposition"] = f'inline; filename="{fname}"'
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@cert_admin_bp.route("/api/admin/students/<int:pk>/resend-receipt/", methods=["POST"])
+@cert_admin_bp.route("/api/admin/internships/<int:pk>/resend-receipt/", methods=["POST"])
+@admin_required
+def resend_receipt(pk):
+    host_url = request.host_url.rstrip("/")
+    internship = resolve_target_internship(pk)
+    if not internship or not internship.student:
+        return jsonify({"detail": "Candidate or internship not found."}), 404
+    if not getattr(internship, "sent_to_admin", False) and not getattr(internship, "receipt_number", None):
+        return jsonify({"detail": "Payment receipt has not been generated yet. Counseller must send candidate to Admin first."}), 404
+
+    if not getattr(internship, "receipt_number", None):
+        internship.receipt_number = f"WR-RCP-{date.today().year}-{internship.id:04d}"
+        internship.receipt_generated_at = internship.sent_to_admin_at or datetime.now(timezone.utc)
+        db.session.commit()
+
+    user = internship.student
+    if not user.email or "@" not in user.email:
+        return jsonify({"detail": "Candidate does not have a valid email address."}), 400
+
+    try:
+        from services.receipt_pdf import render_internship_receipt_pdf
+        from services.filename_utils import build_wingroo_pdf_filename
+        from services.email_service import async_send_payment_receipt_email
+
+        pdf_bytes = render_internship_receipt_pdf(internship)
+        fname = build_wingroo_pdf_filename("Payment-Receipt", user.full_name)
+        profile = user.profile
+        async_send_payment_receipt_email({
+            "name": user.full_name,
+            "email": user.email,
+            "receipt_number": internship.receipt_number,
+            "branch": getattr(profile, "branch", None) or getattr(internship, "branch", "100ft"),
+            "payment_method": getattr(internship, "payment_method", None) or "Recorded",
+            "payment_amount": getattr(internship, "payment_amount", None) or "0",
+            "pdf_bytes": pdf_bytes,
+            "pdf_filename": fname,
+        })
+        return jsonify({
+            "success": True,
+            "message": f"Payment receipt ({internship.receipt_number}) has been resent to {user.email}.",
+            "student": student_data(user, host_url),
+        }), 200
+    except Exception as mail_err:
+        return jsonify({"detail": f"Failed to resend receipt email: {str(mail_err)}"}), 500
 
 
 def _build_consolidated_report_data():

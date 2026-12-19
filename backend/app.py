@@ -177,11 +177,39 @@ def create_app():
                     pass
                 try:
                     conn.execute(db.text("UPDATE internships_internship SET sent_to_admin = 0 WHERE sent_to_admin IS NULL"))
+                    conn.execute(db.text("UPDATE internships_internship SET sent_to_admin = 1 WHERE (sent_to_admin IS NULL OR sent_to_admin = 0) AND status IN ('APPROVED', 'IN_PROGRESS', 'COMPLETED', 'CERTIFICATE_ISSUED')"))
                     conn.execute(db.text("UPDATE internships_internship SET status = 'IN_PROGRESS' WHERE status IN ('APPROVED', 'COMPLETED') AND id NOT IN (SELECT internship_id FROM certificates_certificate)"))
                     conn.execute(db.text("UPDATE internships_internship SET status = 'CERTIFICATE_ISSUED' WHERE id IN (SELECT internship_id FROM certificates_certificate) AND status != 'CERTIFICATE_ISSUED'"))
                     conn.commit()
                 except Exception:
                     pass
+            # Non-destructively restore missing end_date for existing certified records from snapshot
+            try:
+                from models import Internship, Certificate
+                from datetime import date as _dt_date
+                certified_missing_end = (
+                    Internship.query.join(Certificate, Internship.certificate)
+                    .filter(Internship.end_date.is_(None))
+                    .all()
+                )
+                if certified_missing_end:
+                    for intr in certified_missing_end:
+                        c = intr.certificate
+                        snap_end = (c.snapshot or {}).get("end_date") if c else None
+                        restored = None
+                        if snap_end:
+                            try:
+                                restored = _dt_date.fromisoformat(str(snap_end).split("T")[0])
+                            except ValueError:
+                                restored = None
+                        if (not restored or (intr.start_date and restored <= intr.start_date)) and c and c.issue_date:
+                            if not intr.start_date or c.issue_date > intr.start_date:
+                                restored = c.issue_date
+                        if restored and (not intr.start_date or restored > intr.start_date):
+                            intr.end_date = restored
+                    db.session.commit()
+            except Exception:
+                db.session.rollback()
             # Backfill missing receipt numbers for existing sent_to_admin records
             try:
                 from models import Internship
