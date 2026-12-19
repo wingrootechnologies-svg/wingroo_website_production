@@ -28,6 +28,50 @@ def _render_and_store_certificate_pdf(cert, data, issue_date):
     cert.pdf_file = f"certificates/{pdf_filename}"
 
 
+def ensure_certificate_pdf_available(cert):
+    """
+    Guarantee an already-issued certificate has a readable local PDF file without
+    altering its serial ID, verification token, status, or issue_date.
+    Checks local MEDIA_FOLDER, app/uploads, S3, and falls back to re-rendering from
+    existing snapshot/internship data if storage was wiped across deployments.
+    """
+    import os
+    media_folder = Path(current_app.config.get("MEDIA_FOLDER", "uploads"))
+    rel_file = (cert.pdf_file or "").lstrip("/") or f"certificates/{cert.certificate_id}.pdf"
+    target_path = media_folder / rel_file
+    if target_path.is_file():
+        return str(target_path)
+
+    # Check app/uploads legacy folder
+    app_uploads = Path(current_app.root_path) / "uploads" / rel_file
+    if app_uploads.is_file():
+        return str(app_uploads)
+
+    # Try S3 restore
+    try:
+        from services.storage import download_from_s3
+        if download_from_s3(rel_file, str(target_path)) and target_path.is_file():
+            return str(target_path)
+    except Exception:
+        pass
+
+    # Self-heal by re-rendering using the preserved snapshot + current internship fallback
+    base_snap = dict(snapshot_data(cert.internship)) if cert.internship else {}
+    stored_snap = dict(cert.snapshot or {})
+    merged_snap = {**base_snap, **{k: v for k, v in stored_snap.items() if v is not None and v != ""}}
+    if not merged_snap.get("start_date") and cert.issue_date:
+        merged_snap["start_date"] = cert.issue_date.isoformat()
+    if not merged_snap.get("end_date") and cert.issue_date:
+        merged_snap["end_date"] = cert.issue_date.isoformat()
+
+    _render_and_store_certificate_pdf(cert, merged_snap, cert.issue_date or date.today())
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+    return str(media_folder / (cert.pdf_file or rel_file))
+
+
 def generate_certificate(internship_id):
     """
     Generate certificate for an internship:

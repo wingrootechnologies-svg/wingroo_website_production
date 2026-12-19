@@ -118,6 +118,12 @@ export default function StudentDashboard() {
       const res = await api.get("/student/profile/");
       setData(res.data);
       setEditValues(res.data);
+      setError("");
+      try {
+        if (res.data?.id) {
+          sessionStorage.setItem(`wingroo_student_profile_${res.data.id}`, JSON.stringify(res.data));
+        }
+      } catch {}
     } catch (e) {
       try {
         const raw =
@@ -125,28 +131,38 @@ export default function StudentDashboard() {
           localStorage.getItem("wingroo_student_user");
         if (raw) {
           const u = JSON.parse(raw);
-          const fallback = {
-            id: u.id,
-            full_name: u.full_name,
-            email: u.email,
-            candidate_type: u.candidate_type || "COLLEGE_INTERN",
-            candidate_type_display: u.candidate_type_display || "Internship & Event Candidate",
-            college_name: u.college || "Registered Candidate",
-            department: u.department || "Computer Science",
-            course: u.course || "B.E / B.Tech",
-            register_number: u.register_number || "WIN-CANDIDATE",
-            gender: u.gender || "MALE",
-            mobile_number: u.mobile_number || "",
-            branch: u.branch || "100ft",
-            project_name: "Data Analytics",
-            status: "REGISTERED",
-            start_date: new Date().toISOString().split("T")[0],
-            end_date: null,
-            duration_days: null,
-            certificate: null,
-          };
-          setData(fallback);
-          setEditValues(fallback);
+          const cachedFull = u?.id ? sessionStorage.getItem(`wingroo_student_profile_${u.id}`) : null;
+          if (cachedFull) {
+            const parsed = JSON.parse(cachedFull);
+            setData(parsed);
+            setEditValues(parsed);
+            return;
+          }
+          if (!data) {
+            const fallback = {
+              id: u.id,
+              full_name: u.full_name,
+              email: u.email,
+              candidate_type: u.candidate_type || "COLLEGE_INTERN",
+              candidate_type_display: u.candidate_type_display || "Internship & Event Candidate",
+              college_name: u.college || "Registered Candidate",
+              department: u.department || "Computer Science",
+              course: u.course || "B.E / B.Tech",
+              register_number: u.register_number || "WIN-CANDIDATE",
+              gender: u.gender || "MALE",
+              mobile_number: u.mobile_number || "",
+              branch: u.branch || "100ft",
+              project_name: "Data Analytics",
+              status: "REGISTERED",
+              start_date: new Date().toISOString().split("T")[0],
+              end_date: null,
+              duration_days: null,
+              certificate: null,
+            };
+            setData(fallback);
+            setEditValues(fallback);
+          }
+          setError(await errorText(e));
           return;
         }
       } catch {}

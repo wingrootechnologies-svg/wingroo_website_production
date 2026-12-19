@@ -121,6 +121,18 @@ def load_and_prepare_photo(photo_ref, media_folder_path, target_width=75, target
         return None
 
 
+def _format_cert_date(raw_val, fallback=None):
+    val = str(raw_val or "").strip().split("T")[0]
+    if val:
+        try:
+            return date.fromisoformat(val).strftime("%d/%m/%Y")
+        except ValueError:
+            pass
+    if fallback:
+        return fallback.strftime("%d/%m/%Y")
+    return date.today().strftime("%d/%m/%Y")
+
+
 def certificate_paragraphs(data):
     """
     Generate certificate body paragraphs.
@@ -129,10 +141,10 @@ def certificate_paragraphs(data):
     title, subject, obj, possessive = (
         ("Ms.", "she", "her", "her") if female else ("Mr.", "he", "him", "his")
     )
-    name = f"<b>{title} {escape(data['student_name'])}</b>"
-    project = escape(data["project_name"])
-    start = date.fromisoformat(data["start_date"]).strftime("%d/%m/%Y")
-    end = date.fromisoformat(data["end_date"]).strftime("%d/%m/%Y")
+    name = f"<b>{title} {escape(data.get('student_name') or 'Candidate')}</b>"
+    project = escape(data.get("project_name") or "Internship Program")
+    start = _format_cert_date(data.get("start_date"))
+    end = _format_cert_date(data.get("end_date"))
     return [
         f"This is to certify that {name} has completed {possessive} internship in our organization from <b>{start} to {end}</b>.",
         f"Throughout the period, {name} displayed exceptional dedication and a strong sense of responsibility, making {obj} an invaluable candidate of our project <b>“{project}”</b>.",

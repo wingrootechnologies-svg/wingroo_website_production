@@ -2336,6 +2336,98 @@ class BackendQATestCase(unittest.TestCase):
                     db.session.delete(u)
             db.session.commit()
 
+    def test_38_existing_certified_user_data_preserved_and_pdf_self_heals_without_regenerate(self):
+        """
+        QA Test:
+        1) Existing certified candidate cannot be overwritten back to REGISTERED by re-registering
+        2) Even if PDF file on disk is missing after a fresh deployment, student profile still shows
+           CERTIFICATE_ISSUED + certificate details and /download/ self-heals the PDF without Regenerate
+        """
+        import os, uuid
+        from models import db, User, Certificate
+        suffix = uuid.uuid4().hex[:6]
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        c_id, c_headers, _ = self._create_and_login_counseller(f"t38_c_{suffix}@wingrootech.com", "pass38", branch="100ft")
+        expected_code = self.app.config.get("CANDIDATE_REGISTRATION_CODE", "wingroo")
+        email = f"preserve_{suffix}@wingroo.in"
+        pw = "Pass@1234"
+        reg_no = f"PRS{suffix.upper()}"
+
+        r_reg = self.client.post("/api/auth/register/", json={
+            "email": email,
+            "full_name": f"Preserve Student {suffix}",
+            "password": pw,
+            "confirm_password": pw,
+            "candidate_code": expected_code,
+            "register_number": reg_no,
+            "branch": "100ft",
+            "start_date": "2026-12-01",
+            "mobile_number": "9876504455",
+            "college_name": "KCT",
+            "department": "CSE",
+            "course": "B.E",
+            "project_name": "DevOps Automation",
+        })
+        self.assertEqual(r_reg.status_code, 201)
+        uid = r_reg.get_json()["user"]["id"]
+
+        self.assertEqual(
+            self.client.post(
+                f"/api/counseller/students/{uid}/send-to-admin/",
+                json={"payment_method": "UPI", "payment_amount": "500", "end_date": "2026-12-15"},
+                headers=c_headers,
+            ).status_code,
+            200,
+        )
+        self.assertEqual(self.client.post(f"/api/admin/students/{uid}/approve/", headers=admin_headers).status_code, 200)
+        adm_row = self.client.get(f"/api/admin/students/{uid}/", headers=admin_headers).get_json()
+        iid = adm_row["internship_id"]
+        gen_res = self.client.post(f"/api/admin/certificates/generate/{iid}/", headers=admin_headers)
+        self.assertEqual(gen_res.status_code, 201)
+        cert_pk = gen_res.get_json()["id"]
+        orig_cert_id = gen_res.get_json()["certificate_id"]
+
+        # 1. Re-registering same certified email must be blocked without altering existing data
+        r_dup = self.client.post("/api/auth/register/", json={
+            "email": email,
+            "full_name": f"Preserve Student {suffix}",
+            "password": pw,
+            "confirm_password": pw,
+            "candidate_code": expected_code,
+            "register_number": reg_no,
+            "start_date": "2026-12-18",
+        })
+        self.assertEqual(r_dup.status_code, 400, r_dup.get_data(as_text=True))
+
+        # 2. Simulate ephemeral disk wipe after deployment by removing PDF on disk
+        with self.app.app_context():
+            cert_obj = Certificate.query.get(cert_pk)
+            pdf_on_disk = os.path.join(self.app.config["MEDIA_FOLDER"], cert_obj.pdf_file)
+            if os.path.isfile(pdf_on_disk):
+                os.remove(pdf_on_disk)
+            self.assertFalse(os.path.isfile(pdf_on_disk))
+
+        # 3. Candidate logs in cleanly -> profile still has certificate & download self-heals without Regenerate
+        login_res = self.client.post("/api/auth/login/", json={"email": email, "password": pw, "force_login": True})
+        self.assertEqual(login_res.status_code, 200, login_res.get_data(as_text=True))
+        stu_headers = {"Authorization": f"Bearer {login_res.get_json()['access']}"}
+
+        prof = self.client.get("/api/student/profile/", headers=stu_headers).get_json()
+        self.assertEqual(prof["status"], "CERTIFICATE_ISSUED")
+        self.assertEqual(prof["end_date"], "2026-12-15")
+        self.assertEqual(prof["certificate"]["certificate_id"], orig_cert_id)
+
+        dl_res = self.client.get(f"/api/certificates/{cert_pk}/download/", headers=stu_headers)
+        self.assertEqual(dl_res.status_code, 200)
+        self.assertIn(b"%PDF", dl_res.data[:16])
+
+        with self.app.app_context():
+            for del_id in (uid, c_id):
+                u = User.query.filter_by(id=del_id).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(BackendQATestCase)
