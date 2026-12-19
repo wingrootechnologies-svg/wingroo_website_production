@@ -234,18 +234,13 @@ def download_certificate(pk):
     if cert.status == "REVOKED":
         return jsonify({"detail": "This certificate has been revoked."}), 403
 
-    if not cert.pdf_file:
-        return jsonify({"detail": "Certificate PDF file is missing."}), 404
+    try:
+        from services.certificate import ensure_certificate_pdf_available
+        pdf_path = ensure_certificate_pdf_available(cert)
+    except Exception as render_err:
+        return jsonify({"detail": f"Certificate PDF could not be prepared: {str(render_err)}"}), 500
 
-    pdf_path = os.path.join(current_app.config["MEDIA_FOLDER"], cert.pdf_file)
-    if not os.path.isfile(pdf_path):
-        try:
-            from services.storage import download_from_s3
-            download_from_s3(cert.pdf_file, pdf_path)
-        except Exception:
-            pass
-
-    if not os.path.isfile(pdf_path):
+    if not pdf_path or not os.path.isfile(pdf_path):
         return jsonify({"detail": "Certificate file not found on disk."}), 404
 
     student_name = ""

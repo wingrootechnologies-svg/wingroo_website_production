@@ -41,6 +41,15 @@ def register():
             return jsonify({
                 "password": ["An account with this email already exists on Wingroo. Please enter your correct Wingroo account password to link your certificate registration."]
             }), 400
+        # Protect already-approved or certified candidates from resetting their existing certificate/status
+        existing_intr = existing_user.internship
+        if existing_intr and (
+            existing_intr.certificate is not None
+            or (existing_intr.status or "").upper() in ("APPROVED", "IN_PROGRESS", "COMPLETED", "CERTIFICATE_ISSUED")
+        ):
+            return jsonify({
+                "detail": "This email is already registered and approved/certified in the portal. Please sign in via 'View Status & Login' to view or download your certificate and documents."
+            }), 400
         user = existing_user
         if user.role not in ("ADMIN", "COUNSELLER"):
             user.role = "STUDENT"
