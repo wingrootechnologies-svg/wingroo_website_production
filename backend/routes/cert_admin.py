@@ -80,6 +80,20 @@ def _candidate_status_priority_expr():
     )
 
 
+def _is_iie_payment_expr():
+    pm_norm = db.func.lower(db.func.trim(db.func.coalesce(Internship.payment_method, "")))
+    return pm_norm == "iie candidate intern"
+
+
+def _apply_candidate_segment_filter(query, segment):
+    seg = (segment or "").strip().upper()
+    if seg in ("IIE", "IIE_CANDIDATE_INTERN"):
+        return query.filter(_is_iie_payment_expr())
+    if seg in ("REGULAR", "PAID", "NON_IIE"):
+        return query.filter(~_is_iie_payment_expr())
+    return query
+
+
 def _parse_iso_date(raw):
     if not raw:
         return None
@@ -151,12 +165,15 @@ def _students_list_payload(host_url, enforced_branch=None):
             db.or_(Internship.end_date == end_d, Internship.start_date == end_d)
         )
 
-    total_base = User.query.filter_by(role="STUDENT")
+    total_base = User.query.filter_by(role="STUDENT").join(StudentProfile, User.profile).join(Internship, User.internship)
     if enforced_branch:
-        total_base = total_base.join(StudentProfile, User.profile).join(Internship, User.internship).filter(
-            _branch_filter_clause(enforced_branch)
-        )
+        total_base = total_base.filter(_branch_filter_clause(enforced_branch))
     total_candidates = total_base.count()
+    iie_candidates = total_base.filter(_is_iie_payment_expr()).count()
+    regular_candidates = max(0, total_candidates - iie_candidates)
+
+    segment_filter = (request.args.get("segment") or "").strip().upper()
+    query = _apply_candidate_segment_filter(query, segment_filter)
     total_count = query.count()
 
     try:
@@ -177,6 +194,11 @@ def _students_list_payload(host_url, enforced_branch=None):
     return {
         "count": total_count,
         "total_candidates": total_candidates,
+        "segment_counts": {
+            "REGULAR": regular_candidates,
+            "IIE": iie_candidates,
+            "ALL": total_candidates,
+        },
         "page": page,
         "results": results,
     }
@@ -1237,11 +1259,16 @@ def resend_receipt(pk):
 
 
 def _build_consolidated_report_data():
-    query = (
+    base_report_q = (
         User.query.filter_by(role="STUDENT")
         .join(StudentProfile, User.profile)
         .join(Internship, User.internship)
     )
+    all_rep_count = base_report_q.count()
+    iie_rep_count = base_report_q.filter(_is_iie_payment_expr()).count()
+    regular_rep_count = max(0, all_rep_count - iie_rep_count)
+
+    query = base_report_q
 
     search_filter = (request.args.get("search") or "").strip()
     if search_filter:
@@ -1273,6 +1300,9 @@ def _build_consolidated_report_data():
         query = query.filter(Internship.start_date == start_d)
     elif end_d:
         query = query.filter(db.or_(Internship.end_date == end_d, Internship.start_date == end_d))
+
+    segment_filter = (request.args.get("segment") or "").strip().upper()
+    query = _apply_candidate_segment_filter(query, segment_filter)
 
     users = query.order_by(_candidate_status_priority_expr().asc(), User.created_at.desc(), User.id.desc()).all()
 
@@ -1366,6 +1396,11 @@ def _build_consolidated_report_data():
         "summary": summary,
         "branch_wise": branch_wise,
         "records": records,
+        "segment_counts": {
+            "REGULAR": regular_rep_count,
+            "IIE": iie_rep_count,
+            "ALL": all_rep_count,
+        },
     }
 
 
@@ -1387,6 +1422,11 @@ def admin_consolidated_report_export():
     if fmt == "pdf":
         from services.receipt_pdf import render_consolidated_report_pdf
         parts = []
+        seg_arg = (request.args.get("segment") or "").strip().upper()
+        if seg_arg in ("IIE", "IIE_CANDIDATE_INTERN"):
+            parts.append("Segment: IIE Candidate Intern")
+        elif seg_arg in ("REGULAR", "PAID", "NON_IIE"):
+            parts.append("Segment: Regular Candidates")
         if request.args.get("search"):
             parts.append(f"Search: {request.args.get('search')}")
         if request.args.get("branch"):
