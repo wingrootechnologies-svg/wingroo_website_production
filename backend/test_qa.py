@@ -1853,10 +1853,14 @@ class BackendQATestCase(unittest.TestCase):
             200,
         )
 
-        # 1. Verify filters (branch, status, start_date, end_date) + no branch_analytics for Counseller
-        c_filtered = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&branch=Hopes&status=FOLLOW_UP&search={suffix}", headers=c_headers).get_json()
+        # 1. Verify filters (branch, status, start_date, end_date) + branch-scoped Counseller vs Admin
+        a_filtered = self.client.get(f"/api/admin/leads/?tab=INTERNSHIP&branch=Hopes&status=FOLLOW_UP&search={suffix}", headers=admin_headers).get_json()
+        self.assertEqual(a_filtered["count"], 1)
+        self.assertEqual(a_filtered["results"][0]["source_id"], p3_id)
+
+        c_filtered = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&branch=100ft&status=NOT_INTERESTED&search={suffix}", headers=c_headers).get_json()
         self.assertEqual(c_filtered["count"], 1)
-        self.assertEqual(c_filtered["results"][0]["source_id"], p3_id)
+        self.assertEqual(c_filtered["results"][0]["source_id"], p2_id)
         self.assertNotIn("branch_analytics", c_filtered)
 
         c_date = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&start_date=2026-12-11&end_date=2026-12-11&search={suffix}", headers=c_headers).get_json()
@@ -2529,6 +2533,110 @@ class BackendQATestCase(unittest.TestCase):
                 if u:
                     db.session.delete(u)
             db.session.commit()
+
+    def test_40_leads_branch_scoping_and_100ft_only_contact_branch_edit(self):
+        """
+        QA Test:
+        1) Leads are strictly scoped to each Counseller's assigned branch (e.g. 100ft only sees 100ft; Hopes only sees Hopes)
+        2) Only 100ft Counseller (and Admin) can edit Contact (email/phone) and move a lead to another branch
+        3) Other branches (e.g. Hopes) cannot edit Contact or Branch (HTTP 403) but can update lead status
+        """
+        import uuid
+        from models import db, User, WebsiteLeadTracking
+        from database import get_db_connection
+
+        suffix = uuid.uuid4().hex[:6]
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        c100_id, c100_headers, _ = self._create_and_login_counseller(f"t40_100ft_{suffix}@wingrootech.com", "pass40", branch="100ft")
+        chopes_id, chopes_headers, _ = self._create_and_login_counseller(f"t40_hopes_{suffix}@wingrootech.com", "pass40", branch="Hopes")
+
+        conn, db_type = get_db_connection()
+        ph = "%s" if db_type == "mysql" else "?"
+        cur = conn.cursor()
+        cur.execute(
+            f"INSERT INTO internship_applications (name, email, phone, college, course, year, internship_type, technology, message, status, created_at) VALUES ({ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph})",
+            (f"Lead Scope {suffix}", f"orig_{suffix}@wingroo-test.local", "9000010001", "PSG", "CSE", "3rd", "College Internship", "AI", "msg", "Under Review", "2026-12-20 10:00:00"),
+        )
+        lead_id = cur.lastrowid
+        conn.commit()
+        conn.close()
+
+        # 1. Initially defaults to 100ft -> 100ft counsellor sees it; Hopes counsellor does NOT
+        l100 = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&search={suffix}", headers=c100_headers).get_json()
+        lhopes = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&search={suffix}", headers=chopes_headers).get_json()
+        self.assertTrue(l100["can_edit_contact_branch"])
+        self.assertFalse(lhopes["can_edit_contact_branch"])
+        self.assertEqual([x["source_id"] for x in l100["results"]], [lead_id])
+        self.assertEqual(lhopes["results"], [])
+
+        # 2. 100ft counsellor edits contact (email/phone) and moves lead to Hopes
+        mv_res = self.client.put(
+            f"/api/counseller/leads/INTERNSHIP/{lead_id}/",
+            json={
+                "status": "NEW",
+                "branch": "Hopes",
+                "email": f"moved_{suffix}@wingroo-test.local",
+                "phone": "9888877777",
+            },
+            headers=c100_headers,
+        )
+        self.assertEqual(mv_res.status_code, 200, mv_res.get_data(as_text=True))
+
+        # 3. Now 100ft counsellor no longer sees it; Hopes counsellor sees it with updated contact
+        l100_after = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&search={suffix}", headers=c100_headers).get_json()
+        lhopes_after = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&search={suffix}", headers=chopes_headers).get_json()
+        self.assertEqual(l100_after["results"], [])
+        self.assertEqual(len(lhopes_after["results"]), 1)
+        self.assertEqual(lhopes_after["results"][0]["branch"], "Hopes")
+        self.assertEqual(lhopes_after["results"][0]["email"], f"moved_{suffix}@wingroo-test.local")
+        self.assertEqual(lhopes_after["results"][0]["phone"], "9888877777")
+
+        # 4. Hopes counsellor CANNOT change branch or contact (403)
+        bad_br = self.client.put(
+            f"/api/counseller/leads/INTERNSHIP/{lead_id}/",
+            json={"status": "CONVERTED", "branch": "100ft"},
+            headers=chopes_headers,
+        )
+        self.assertEqual(bad_br.status_code, 403)
+        bad_ph = self.client.put(
+            f"/api/counseller/leads/INTERNSHIP/{lead_id}/",
+            json={"status": "CONVERTED", "phone": "9111122222"},
+            headers=chopes_headers,
+        )
+        self.assertEqual(bad_ph.status_code, 403)
+
+        # 5. Hopes counsellor CAN update status without branch/contact changes; 100ft counsellor gets 403 on Hopes lead
+        ok_hopes = self.client.put(
+            f"/api/counseller/leads/INTERNSHIP/{lead_id}/",
+            json={"status": "CONVERTED", "notes": "Joined Hopes"},
+            headers=chopes_headers,
+        )
+        self.assertEqual(ok_hopes.status_code, 200)
+        denied_100 = self.client.put(
+            f"/api/counseller/leads/INTERNSHIP/{lead_id}/",
+            json={"status": "CONVERTED"},
+            headers=c100_headers,
+        )
+        self.assertEqual(denied_100.status_code, 403)
+
+        # Admin still sees all branches
+        adm_res = self.client.get(f"/api/admin/leads/?tab=INTERNSHIP&search={suffix}", headers=admin_headers).get_json()
+        self.assertEqual([x["source_id"] for x in adm_res["results"]], [lead_id])
+
+        # Cleanup
+        with self.app.app_context():
+            for del_id in (c100_id, chopes_id):
+                u = User.query.filter_by(id=del_id).first()
+                if u:
+                    db.session.delete(u)
+            WebsiteLeadTracking.query.filter_by(source_type="INTERNSHIP", source_id=lead_id).delete(synchronize_session=False)
+            db.session.commit()
+        conn, db_type = get_db_connection()
+        ph = "%s" if db_type == "mysql" else "?"
+        cur = conn.cursor()
+        cur.execute(f"DELETE FROM internship_applications WHERE id = {ph}", (lead_id,))
+        conn.commit()
+        conn.close()
 
 
 if __name__ == "__main__":
