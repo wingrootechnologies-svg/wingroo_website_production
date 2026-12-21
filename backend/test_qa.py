@@ -2428,6 +2428,108 @@ class BackendQATestCase(unittest.TestCase):
                     db.session.delete(u)
             db.session.commit()
 
+    def test_39_iie_candidate_intern_segmented_tabs_candidates_and_reports(self):
+        """
+        QA Test:
+        1) When Counseller selects 'IIE Candidate Intern', that candidate appears ONLY in
+           segment=IIE on Admin Candidates (/api/admin/students/?segment=IIE) and is excluded from segment=REGULAR
+        2) Regular / paid candidates (e.g. UPI) appear ONLY in segment=REGULAR
+        3) Admin Consolidated Report (/api/admin/reports/consolidated/ & /export/) cleanly separates
+           segment=IIE and segment=REGULAR with accurate segment_counts & CSV/PDF export
+        """
+        import uuid
+        from models import db, User
+        suffix = uuid.uuid4().hex[:6]
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        c_id, c_headers, _ = self._create_and_login_counseller(f"t39_c_{suffix}@wingrootech.com", "pass39", branch="100ft")
+        expected_code = self.app.config.get("CANDIDATE_REGISTRATION_CODE", "wingroo")
+
+        # Register 2 candidates: one Regular (UPI), one IIE Candidate Intern
+        r_reg = self.client.post("/api/auth/register/", json={
+            "email": f"seg_reg_{suffix}@wingroo.in",
+            "full_name": f"Regular Pay {suffix}",
+            "password": "Pass@1234",
+            "confirm_password": "Pass@1234",
+            "candidate_code": expected_code,
+            "register_number": f"SRG{suffix.upper()}",
+            "branch": "100ft",
+            "start_date": "2026-12-05",
+            "mobile_number": "9876501010",
+            "college_name": "CIT",
+            "department": "CSE",
+            "course": "B.E",
+        })
+        self.assertEqual(r_reg.status_code, 201)
+        reg_uid = r_reg.get_json()["user"]["id"]
+
+        r_iie = self.client.post("/api/auth/register/", json={
+            "email": f"seg_iie_{suffix}@wingroo.in",
+            "full_name": f"IIE Track {suffix}",
+            "password": "Pass@1234",
+            "confirm_password": "Pass@1234",
+            "candidate_code": expected_code,
+            "register_number": f"SII{suffix.upper()}",
+            "branch": "100ft",
+            "start_date": "2026-12-05",
+            "mobile_number": "9876502020",
+            "college_name": "PSG",
+            "department": "IT",
+            "course": "B.Tech",
+        })
+        self.assertEqual(r_iie.status_code, 201)
+        iie_uid = r_iie.get_json()["user"]["id"]
+
+        # Counseller marks one as UPI and one as IIE Candidate Intern
+        self.assertEqual(
+            self.client.post(
+                f"/api/counseller/students/{reg_uid}/send-to-admin/",
+                json={"payment_method": "UPI", "payment_amount": "500"},
+                headers=c_headers,
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.patch(
+                f"/api/counseller/students/{iie_uid}/payment/",
+                json={"payment_method": "IIE Candidate Intern"},
+                headers=c_headers,
+            ).status_code,
+            200,
+        )
+
+        # Verify segmented tabs on Admin Candidates
+        s_reg = self.client.get(f"/api/admin/students/?segment=REGULAR&search={suffix}", headers=admin_headers).get_json()
+        s_iie = self.client.get(f"/api/admin/students/?segment=IIE&search={suffix}", headers=admin_headers).get_json()
+        self.assertEqual([x["id"] for x in s_reg["results"]], [reg_uid])
+        self.assertEqual([x["id"] for x in s_iie["results"]], [iie_uid])
+        self.assertGreaterEqual(s_reg["segment_counts"]["REGULAR"], 1)
+        self.assertGreaterEqual(s_reg["segment_counts"]["IIE"], 1)
+
+        # Verify segmented tabs on Admin Consolidated Report & Export
+        rep_reg = self.client.get(f"/api/admin/reports/consolidated/?segment=REGULAR&search={suffix}", headers=admin_headers).get_json()
+        rep_iie = self.client.get(f"/api/admin/reports/consolidated/?segment=IIE&search={suffix}", headers=admin_headers).get_json()
+        self.assertEqual([x["id"] for x in rep_reg["records"]], [reg_uid])
+        self.assertEqual([x["id"] for x in rep_iie["records"]], [iie_uid])
+        self.assertEqual(rep_iie["summary"]["total_candidates"], 1)
+        self.assertEqual(rep_iie["summary"]["total_amount_collected"], 0.0)
+        self.assertEqual(rep_reg["summary"]["total_amount_collected"], 500.0)
+
+        csv_iie = self.client.get(f"/api/admin/reports/consolidated/export/?format=csv&segment=IIE&search={suffix}", headers=admin_headers)
+        self.assertEqual(csv_iie.status_code, 200)
+        self.assertIn(f"IIE Track {suffix}".encode(), csv_iie.data)
+        self.assertNotIn(f"Regular Pay {suffix}".encode(), csv_iie.data)
+
+        pdf_iie = self.client.get(f"/api/admin/reports/consolidated/export/?format=pdf&segment=IIE&search={suffix}", headers=admin_headers)
+        self.assertEqual(pdf_iie.status_code, 200)
+        self.assertIn(b"%PDF", pdf_iie.data[:16])
+
+        with self.app.app_context():
+            for del_id in (reg_uid, iie_uid, c_id):
+                u = User.query.filter_by(id=del_id).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
 
 if __name__ == "__main__":
     suite = unittest.TestLoader().loadTestsFromTestCase(BackendQATestCase)

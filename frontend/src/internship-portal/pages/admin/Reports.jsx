@@ -3,7 +3,13 @@ import { api, errorText } from "../../services/api";
 import { Loading, Notice, Status, dateLabel } from "../../components/Common";
 import { BRANCH_OPTIONS } from "../../components/StudentFields";
 
+const REPORT_SEGMENTS = [
+  { key: "REGULAR", label: "Regular Candidates Report", icon: "cash-coin" },
+  { key: "IIE", label: "IIE Candidate Intern", icon: "mortarboard-fill" },
+];
+
 export default function Reports() {
+  const [activeSegment, setActiveSegment] = useState("REGULAR");
   const [filters, setFilters] = useState({
     search: "",
     branch: "",
@@ -15,11 +21,12 @@ export default function Reports() {
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState("");
 
-  async function loadReport(currentFilters) {
+  async function loadReport(currentFilters, seg = activeSegment) {
     setError("");
     setData(null);
-    const params = {};
+    const params = { segment: seg };
     Object.entries(currentFilters).forEach(([k, v]) => {
+      if (seg === "IIE" && k === "payment_method") return;
       const cleaned = typeof v === "string" ? v.trim() : v;
       if (cleaned) params[k] = cleaned;
     });
@@ -32,21 +39,29 @@ export default function Reports() {
   }
 
   useEffect(() => {
-    loadReport(filters);
+    loadReport(filters, activeSegment);
   }, []);
 
   function updateFilter(key, val) {
     const next = { ...filters, [key]: val };
     setFilters(next);
-    loadReport(next);
+    loadReport(next, activeSegment);
+  }
+
+  function handleSegmentSwitch(segKey) {
+    setActiveSegment(segKey);
+    const nextFilters = segKey === "IIE" ? { ...filters, payment_method: "" } : filters;
+    setFilters(nextFilters);
+    loadReport(nextFilters, segKey);
   }
 
   async function handleDownload(format) {
     setDownloading(format);
     setError("");
     try {
-      const params = { format };
+      const params = { format, segment: activeSegment };
       Object.entries(filters).forEach(([k, v]) => {
+        if (activeSegment === "IIE" && k === "payment_method") return;
         if (v) params[k] = v;
       });
       const res = await api.get("/admin/reports/consolidated/export/", {
@@ -58,7 +73,8 @@ export default function Reports() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `Wingroo-Consolidated-Report-${new Date().toISOString().slice(0, 10)}.${format}`;
+      const segSlug = activeSegment === "IIE" ? "IIE-Candidate-Intern-" : "";
+      a.download = `Wingroo-${segSlug}Consolidated-Report-${new Date().toISOString().slice(0, 10)}.${format}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -104,12 +120,46 @@ export default function Reports() {
         </div>
       </div>
 
+      {/* Segmented Tabs: Regular Candidates Report vs IIE Candidate Intern */}
+      <div
+        className="d-inline-flex flex-wrap gap-1 p-1 bg-light border rounded-3 mb-3 shadow-sm"
+        role="tablist"
+        aria-label="Report categories"
+      >
+        {REPORT_SEGMENTS.map((seg) => {
+          const isActive = activeSegment === seg.key;
+          const cnt = data?.segment_counts?.[seg.key] ?? 0;
+          return (
+            <button
+              key={seg.key}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              className={`btn btn-sm d-inline-flex align-items-center gap-2 px-3 py-2 rounded-2 ${
+                isActive ? "btn-primary fw-semibold shadow-sm" : "btn-light text-secondary border-0"
+              }`}
+              onClick={() => handleSegmentSwitch(seg.key)}
+            >
+              <i className={`bi bi-${seg.icon}`}></i>
+              <span>{seg.label}</span>
+              <span
+                className={`badge rounded-pill ${
+                  isActive ? "bg-white text-primary" : "bg-secondary-subtle text-dark"
+                }`}
+              >
+                {cnt}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       <section className="card p-4 mb-4">
         <form
           className="row g-3"
           onSubmit={(e) => {
             e.preventDefault();
-            loadReport(filters);
+            loadReport(filters, activeSegment);
           }}
         >
           <div className="col-md-3">
@@ -138,20 +188,21 @@ export default function Reports() {
               ))}
             </select>
           </div>
-          <div className="col-md-2">
-            <label className="form-label" htmlFor="rep-pm">Payment Method</label>
-            <select
-              id="rep-pm"
-              className="form-select"
-              value={filters.payment_method}
-              onChange={(e) => updateFilter("payment_method", e.target.value)}
-            >
-              <option value="">All Methods</option>
-              <option value="Cash">Cash</option>
-              <option value="UPI">UPI</option>
-              <option value="IIE Candidate Intern">IIE Candidate Intern</option>
-            </select>
-          </div>
+          {activeSegment !== "IIE" && (
+            <div className="col-md-2">
+              <label className="form-label" htmlFor="rep-pm">Payment Method</label>
+              <select
+                id="rep-pm"
+                className="form-select"
+                value={filters.payment_method}
+                onChange={(e) => updateFilter("payment_method", e.target.value)}
+              >
+                <option value="">All Methods</option>
+                <option value="Cash">Cash</option>
+                <option value="UPI">UPI</option>
+              </select>
+            </div>
+          )}
           <div className="col-md-2">
             <label className="form-label" htmlFor="rep-start">Start / From Date</label>
             <input
@@ -181,7 +232,7 @@ export default function Reports() {
                 onClick={() => {
                   const reset = { search: "", branch: "", payment_method: "", start_date: "", end_date: "" };
                   setFilters(reset);
-                  loadReport(reset);
+                  loadReport(reset, activeSegment);
                 }}
               >
                 Clear
