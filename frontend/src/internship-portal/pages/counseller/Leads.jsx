@@ -68,6 +68,8 @@ export default function CounsellerLeads() {
         init[item.key] = {
           status: item.status || "NEW",
           branch: item.branch || "100ft",
+          email: item.email || "",
+          phone: item.phone || "",
           followup_date: item.followup_date || "",
           notes: item.notes || "",
         };
@@ -101,10 +103,21 @@ export default function CounsellerLeads() {
     }));
   }
 
+  const assignedBranch = data?.assigned_branch || user?.branch || "ALL";
+  const isBranchLocked = !isAdmin && Boolean(assignedBranch && assignedBranch !== "ALL");
+  const canEditContactBranch = Boolean(
+    isAdmin ||
+      data?.can_edit_contact_branch ||
+      assignedBranch.trim().toLowerCase() === "100ft" ||
+      assignedBranch.trim().toUpperCase() === "ALL"
+  );
+
   async function submitLeadUpdate(lead, overrideStatus = null) {
     const current = drafts[lead.key] || {
       status: lead.status || "NEW",
       branch: lead.branch || "100ft",
+      email: lead.email || "",
+      phone: lead.phone || "",
       followup_date: lead.followup_date || "",
       notes: lead.notes || "",
     };
@@ -130,13 +143,21 @@ export default function CounsellerLeads() {
     setSuccessMsg("");
     setBusyRows((b) => ({ ...b, [lead.key]: true }));
     try {
-      await api.put(`${apiBase}/${lead.source_type}/${lead.source_id}/`, {
+      const payload = {
         status: nextStatus,
-        branch: current.branch || lead.branch || "100ft",
         followup_date: nextStatus === "FOLLOW_UP" ? current.followup_date : "",
         notes: nextStatus === "CONVERTED" ? (current.notes || "Converted") : (current.notes || ""),
-      });
-      setSuccessMsg(`Lead "${lead.name}" updated to ${STATUS_BADGE[nextStatus]?.label || nextStatus}.`);
+      };
+      if (canEditContactBranch) {
+        payload.branch = current.branch || lead.branch || "100ft";
+        payload.email = current.email ?? lead.email ?? "";
+        payload.phone = current.phone ?? lead.phone ?? "";
+      }
+      const res = await api.put(`${apiBase}/${lead.source_type}/${lead.source_id}/`, payload);
+      setSuccessMsg(
+        res.data?.message ||
+          `Lead "${lead.name}" updated to ${STATUS_BADGE[nextStatus]?.label || nextStatus}.`
+      );
       await loadLeads({ tab: activeTab, filters });
     } catch (e) {
       setError(await errorText(e));
@@ -343,7 +364,8 @@ export default function CounsellerLeads() {
             <select
               id="lead-branch"
               className="form-select pe-4"
-              value={filters.branch}
+              value={isBranchLocked ? assignedBranch : filters.branch}
+              disabled={isBranchLocked}
               onChange={(e) => updateFilterAndLoad("branch", e.target.value)}
             >
               <option value="">All branches</option>
@@ -449,22 +471,55 @@ export default function CounsellerLeads() {
                             </small>
                           )}
                         </td>
-                        <td style={{ minWidth: "145px" }}>
-                          <div className="small">{lead.email || "—"}</div>
-                          <small className="text-secondary d-block mb-1">{lead.phone || "—"}</small>
-                          <select
-                            className="form-select form-select-sm pe-4"
-                            aria-label={`Branch for ${lead.name}`}
-                            value={draft.branch || "100ft"}
-                            disabled={busy}
-                            onChange={(e) => updateDraft(lead.key, { branch: e.target.value })}
-                          >
-                            {BRANCH_OPTIONS.map(([v, l]) => (
-                              <option key={v} value={v}>
-                                {l}
-                              </option>
-                            ))}
-                          </select>
+                        <td style={{ minWidth: "180px" }}>
+                          {canEditContactBranch ? (
+                            <div className="d-flex flex-column gap-1">
+                              <input
+                                type="email"
+                                className="form-control form-control-sm"
+                                aria-label={`Email for ${lead.name}`}
+                                placeholder="Email address"
+                                value={draft.email ?? ""}
+                                disabled={busy}
+                                onChange={(e) => updateDraft(lead.key, { email: e.target.value })}
+                              />
+                              <input
+                                type="text"
+                                className="form-control form-control-sm"
+                                aria-label={`Phone for ${lead.name}`}
+                                placeholder="Phone number"
+                                value={draft.phone ?? ""}
+                                disabled={busy}
+                                onChange={(e) => updateDraft(lead.key, { phone: e.target.value })}
+                              />
+                              <select
+                                className="form-select form-select-sm pe-4"
+                                aria-label={`Branch for ${lead.name}`}
+                                value={draft.branch || "100ft"}
+                                disabled={busy}
+                                onChange={(e) => updateDraft(lead.key, { branch: e.target.value })}
+                              >
+                                {BRANCH_OPTIONS.map(([v, l]) => (
+                                  <option key={v} value={v}>
+                                    {l}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          ) : (
+                            <div className="d-flex flex-column gap-1">
+                              <div className="small">{lead.email || "—"}</div>
+                              <small className="text-secondary d-block">{lead.phone || "—"}</small>
+                              <span
+                                className="badge bg-secondary-subtle text-dark border px-2 py-1"
+                                style={{ width: "fit-content" }}
+                                title="Contact & Branch editing is restricted to 100ft branch"
+                              >
+                                <i className="bi bi-geo-alt me-1 text-primary"></i>
+                                {lead.branch || "100ft"}
+                              </span>
+                            </div>
+                          )}
                         </td>
                         <td style={{ maxWidth: "185px" }}>
                           <span className="badge bg-info-subtle text-info-emphasis border border-info-subtle mb-1">
