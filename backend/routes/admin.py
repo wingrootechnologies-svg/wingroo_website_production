@@ -18,19 +18,24 @@ def format_row(row):
 def admin_login():
     data = request.get_json() or {}
     passcode = data.get('passcode', '').strip()
-    
-    # Allow 'admin' or 'admin123' or 'wingroo' for convenience
-    if passcode in ["admin", "admin123", "wingroo", "wingroo2026"]:
+    if not passcode:
+        return jsonify({
+            'success': False,
+            'message': 'Admin password is required.'
+        }), 400
+
+    from models import User
+    admin_user = User.query.filter_by(role='ADMIN').order_by(User.id.asc()).first()
+    if admin_user and admin_user.check_password(passcode):
         return jsonify({
             'success': True,
             'message': 'Admin authenticated successfully',
             'token': 'wingroo-admin-session-token'
         })
-    else:
-        return jsonify({
-            'success': False,
-            'message': 'Invalid admin passcode. Please enter the correct admin key.'
-        }), 401
+    return jsonify({
+        'success': False,
+        'message': 'Invalid admin password. Please enter the correct admin password.'
+    }), 401
 
 @admin_bp.route('/api/admin/overview', methods=['GET'])
 def get_admin_overview():

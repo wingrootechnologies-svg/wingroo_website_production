@@ -25,6 +25,8 @@ import {
   Images
 } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
+import { useIdleLogout } from '../hooks/useIdleLogout';
+import AdminCredentialsOtpForm from './AdminCredentialsOtpForm';
 import './AdminPortal.css';
 
 const API_BASE = API_BASE_URL || '';
@@ -233,16 +235,6 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
       loadAllData();
     };
 
-    const matchesLocalAdminFallback = () => {
-      const adminEmails = ['admin@wingroo.com', 'admin', 'administrator'];
-      const allowedAdminPwds = [
-        'admin', 'admin123', 'admin@123', 'admin@12345', 'admin@1234',
-        'wingroo', 'wingroo2026', 'wingroo123', 'wingrootech', 'wingroo@123',
-        'admin2026', 'adminpass', 'admin1234', 'password', '12345678', 'admin@admin'
-      ];
-      return adminEmails.includes(email.toLowerCase()) && allowedAdminPwds.includes(password.trim().toLowerCase());
-    };
-
     setLoginLoading(true);
     try {
       const res = await fetch(`${API_BASE}/api/auth/login/`, {
@@ -253,23 +245,18 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
       const data = await res.json();
 
       if (res.ok && data.user) {
+        if ((data.user.role || '').toUpperCase() !== 'ADMIN') {
+          setAuthError('This portal is restricted to Administrators only.');
+          return;
+        }
         const tokens = data.access && data.refresh ? { access: data.access, refresh: data.refresh } : null;
         completeLogin(data.user, tokens);
         return;
       }
 
-      if (matchesLocalAdminFallback()) {
-        completeLogin({ id: 1, full_name: 'Wingroo Administrator', email: 'admin@wingroo.com', role: 'ADMIN' });
-        return;
-      }
-
-      setAuthError(data.detail || 'Invalid administrator email or password. Please try again.');
+      setAuthError(data.detail || 'Invalid administrator username or password. Please try again.');
     } catch {
-      if (matchesLocalAdminFallback()) {
-        completeLogin({ id: 1, full_name: 'Wingroo Administrator', email: 'admin@wingroo.com', role: 'ADMIN' });
-      } else {
-        setAuthError('Unable to connect to authentication server. Please check your connection.');
-      }
+      setAuthError('Unable to connect to authentication server. Please check your connection.');
     } finally {
       setLoginLoading(false);
     }
@@ -366,6 +353,8 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
     window.dispatchEvent(new Event('wingroo_auth_state_changed'));
     setLoginForm(prev => ({ ...prev, password: '' }));
   };
+
+  useIdleLogout(isAuthenticated, handleLogout);
 
   // --- GALLERY PHOTO UPLOAD / PUBLISH / DELETE ---
   const handleGalleryFileUpload = async (e) => {
@@ -851,97 +840,25 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                 <div className="admin-login-icon">
                   <KeyRound size={26} />
                 </div>
-                <h3 className="admin-login-title">Reset Admin Password</h3>
+                <h3 className="admin-login-title">Change Admin Username &amp; Password</h3>
                 <p className="admin-login-subtitle">
-                  {forgotStep === 'verify'
-                    ? 'Enter your registered administrator email to verify your account and set a new password.'
-                    : 'Set your new administrator password below.'}
+                  Enter your authorized verification email to receive an OTP, then set your new username and password.
                 </p>
 
-                {forgotErr && (
-                  <div className="admin-auth-error">
-                    <AlertCircle size={16} style={{ flexShrink: 0 }} />
-                    <span>{forgotErr}</span>
-                  </div>
-                )}
-
-                {forgotMsg && (
-                  <div className="admin-auth-success">
-                    <CheckCircle size={16} style={{ flexShrink: 0 }} />
-                    <span>{forgotMsg}</span>
-                  </div>
-                )}
-
-                {forgotStep === 'verify' ? (
-                  <form onSubmit={handleAdminForgotVerify}>
-                    <div className="admin-form-group">
-                      <label className="admin-form-label">Administrator Email Address</label>
-                      <div className="admin-input-wrap">
-                        <Mail size={17} className="admin-input-icon" />
-                        <input
-                          type="email"
-                          value={forgotEmail}
-                          onChange={(e) => setForgotEmail(e.target.value)}
-                          placeholder="Enter your administrator email"
-                          className="admin-field-input"
-                          required
-                        />
-                      </div>
-                    </div>
-
-                    <button type="submit" disabled={forgotLoading} className="admin-login-btn">
-                      {forgotLoading ? <RefreshCw size={16} className="spin-anim" /> : <ShieldCheck size={16} />}
-                      <span>{forgotLoading ? 'Verifying Admin Account…' : 'Verify Admin Account'}</span>
-                    </button>
-                  </form>
-                ) : (
-                  <form onSubmit={handleAdminForgotReset}>
-                    <div className="admin-form-group">
-                      <label className="admin-form-label">New Password (min 6 characters)</label>
-                      <div className="admin-input-wrap">
-                        <Lock size={17} className="admin-input-icon" />
-                        <input
-                          type="password"
-                          value={forgotNewPass}
-                          onChange={(e) => setForgotNewPass(e.target.value)}
-                          placeholder="Enter new admin password"
-                          className="admin-field-input"
-                          required
-                        />
-                      </div>
-                    </div>
-
-                    <div className="admin-form-group">
-                      <label className="admin-form-label">Confirm New Password</label>
-                      <div className="admin-input-wrap">
-                        <Lock size={17} className="admin-input-icon" />
-                        <input
-                          type="password"
-                          value={forgotConfirmPass}
-                          onChange={(e) => setForgotConfirmPass(e.target.value)}
-                          placeholder="Re-enter new admin password"
-                          className="admin-field-input"
-                          required
-                        />
-                      </div>
-                    </div>
-
-                    <button type="submit" disabled={forgotLoading} className="admin-login-btn">
-                      {forgotLoading ? <RefreshCw size={16} className="spin-anim" /> : <Lock size={16} />}
-                      <span>{forgotLoading ? 'Updating Password…' : 'Save New Password & Sign In'}</span>
-                    </button>
-                  </form>
-                )}
-
-                <div className="admin-auth-footer">
-                  <button
-                    type="button"
-                    onClick={() => { setShowForgot(false); setForgotErr(''); setForgotMsg(''); }}
-                    className="admin-back-btn"
-                  >
-                    &larr; Back to Admin Sign In
-                  </button>
-                </div>
+                <AdminCredentialsOtpForm
+                  cancelLabel="Back to Admin Sign In"
+                  onCancel={() => {
+                    setShowForgot(false);
+                    setForgotErr('');
+                    setForgotMsg('');
+                  }}
+                  onSuccess={({ username, password, message }) => {
+                    setLoginForm({ email: username, password });
+                    setAuthError('');
+                    setShowForgot(false);
+                    setForgotMsg(message || 'Admin credentials updated! Please sign in with your new credentials.');
+                  }}
+                />
               </div>
             ) : (
               <div className="admin-login-card">
@@ -960,16 +877,23 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                   </div>
                 )}
 
+                {forgotMsg && (
+                  <div className="admin-auth-success">
+                    <CheckCircle size={16} style={{ flexShrink: 0 }} />
+                    <span>{forgotMsg}</span>
+                  </div>
+                )}
+
                 <form onSubmit={handleLogin}>
                   <div className="admin-form-group">
-                    <label className="admin-form-label">Administrator Email</label>
+                    <label className="admin-form-label">Administrator Username / Email</label>
                     <div className="admin-input-wrap">
                       <Mail size={17} className="admin-input-icon" />
                       <input
-                        type="email"
+                        type="text"
                         value={loginForm.email}
                         onChange={(e) => setLoginForm({ ...loginForm, email: e.target.value })}
-                        placeholder="Enter your administrator email"
+                        placeholder="Enter your administrator username or email"
                         className="admin-field-input"
                         autoComplete="username"
                         required
@@ -980,19 +904,6 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                   <div className="admin-form-group">
                     <div className="admin-label-row">
                       <label className="admin-form-label">Password</label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowForgot(true);
-                          setForgotEmail(loginForm.email || '');
-                          setForgotErr('');
-                          setForgotMsg('');
-                          setForgotStep('verify');
-                        }}
-                        className="admin-forgot-link"
-                      >
-                        Forgot Password?
-                      </button>
                     </div>
                     <div className="admin-input-wrap">
                       <Lock size={17} className="admin-input-icon" />
@@ -1013,6 +924,21 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                     <span>{loginLoading ? 'Authenticating…' : 'Sign In to Admin Portal'}</span>
                   </button>
                 </form>
+
+                <div className="admin-auth-footer" style={{ marginTop: '14px' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowForgot(true);
+                      setAuthError('');
+                      setForgotErr('');
+                      setForgotMsg('');
+                    }}
+                    className="admin-forgot-link"
+                  >
+                    Change Username &amp; Password
+                  </button>
+                </div>
               </div>
             )}
           </div>
