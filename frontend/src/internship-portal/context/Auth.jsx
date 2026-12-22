@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { api, clearSession, saveTokens } from "../services/api";
+import { useIdleLogout } from "../../hooks/useIdleLogout";
 const AuthContext = createContext(null);
 const getStoredCandidate = () => {
   try {
@@ -132,8 +133,12 @@ export function AuthProvider({ children }) {
       sessionStorage.removeItem("tokens");
       localStorage.removeItem("tokens");
       setUser(null);
+      window.dispatchEvent(new Event("wingroo_auth_state_changed"));
+      window.dispatchEvent(new Event("session-ended"));
     }
   }
+
+  useIdleLogout(!!user, logout);
 
   return (
     <AuthContext.Provider value={{ user, loading, login, logout }}>

@@ -29,6 +29,7 @@ import {
   PhoneCall
 } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
+import { useIdleLogout } from '../hooks/useIdleLogout';
 import 'bootstrap-icons/font/bootstrap-icons.css';
 import './StudentPortal.css';
 
@@ -354,6 +355,8 @@ export default function StudentPortal({ isOpen, onClose, initialQuery = '', onSw
     setSearched(false);
     setLoginForm({ email: '', password: '' });
   };
+
+  useIdleLogout(!!currentUser, handleSignOut);
 
   const fetchStudentApplications = async (queryToSearch) => {
     const q = (queryToSearch !== undefined ? queryToSearch : searchQuery).trim();

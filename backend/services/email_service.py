@@ -1064,3 +1064,54 @@ def async_send_certificate_email(cert_data):
     return thread
 
 
+def send_admin_otp_email(to_email, otp_code):
+    """Send a 6-digit OTP to the authorized admin verification email."""
+    cfg = get_email_config()
+    smtp_email = cfg["smtp_email"]
+    smtp_password = cfg["smtp_password"]
+    subject = "Wingroo Admin Credential Change — OTP Verification"
+
+    plain_text = (
+        f"Your Wingroo Admin OTP verification code is: {otp_code}\n\n"
+        "This OTP is valid for 10 minutes. Do not share this code with anyone.\n"
+        "If you did not request an Admin username/password change, please ignore this email.\n"
+    )
+
+    html_content = f"""<!DOCTYPE html>
+<html>
+<body style="font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; background: #f8fafc; padding: 20px;">
+  <div style="max-width: 520px; margin: 0 auto; background: #ffffff; border-radius: 12px; padding: 28px; border: 1px solid #e2e8f0;">
+    <h2 style="margin: 0 0 10px 0; color: #1e1b4b;">Admin Credential Verification</h2>
+    <p style="margin: 0 0 18px 0; color: #475569; font-size: 14px;">
+      Use the One-Time Password (OTP) below to verify your identity and update the Wingroo Admin username and password:
+    </p>
+    <div style="background: #eef2ff; border: 1px dashed #4f46e5; border-radius: 10px; padding: 18px; text-align: center; margin-bottom: 18px;">
+      <div style="font-size: 28px; font-weight: 800; letter-spacing: 6px; color: #4f46e5;">{otp_code}</div>
+      <div style="font-size: 12px; color: #64748b; margin-top: 6px;">Valid for 10 minutes</div>
+    </div>
+    <p style="margin: 0; color: #64748b; font-size: 12px;">
+      If you did not initiate this request, please ignore this email.
+    </p>
+  </div>
+</body>
+</html>"""
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"] = f"Wingroo Security <{smtp_email}>"
+    msg["To"] = to_email
+    msg.attach(MIMEText(plain_text, "plain", "utf-8"))
+    msg.attach(MIMEText(html_content, "html", "utf-8"))
+
+    server = create_smtp_connection(cfg["smtp_server"], cfg["smtp_port"], smtp_email, smtp_password)
+    try:
+        server.sendmail(smtp_email, [to_email], msg.as_string())
+    finally:
+        try:
+            server.quit()
+        except Exception:
+            pass
+    return True
+
+
+
