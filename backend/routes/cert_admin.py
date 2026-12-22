@@ -80,6 +80,20 @@ def _candidate_status_priority_expr():
     )
 
 
+def _is_iie_payment_expr():
+    pm_norm = db.func.lower(db.func.trim(db.func.coalesce(Internship.payment_method, "")))
+    return pm_norm == "iie candidate intern"
+
+
+def _apply_candidate_segment_filter(query, segment):
+    seg = (segment or "").strip().upper()
+    if seg in ("IIE", "IIE_CANDIDATE_INTERN"):
+        return query.filter(_is_iie_payment_expr())
+    if seg in ("REGULAR", "PAID", "NON_IIE"):
+        return query.filter(~_is_iie_payment_expr())
+    return query
+
+
 def _parse_iso_date(raw):
     if not raw:
         return None
@@ -151,12 +165,15 @@ def _students_list_payload(host_url, enforced_branch=None):
             db.or_(Internship.end_date == end_d, Internship.start_date == end_d)
         )
 
-    total_base = User.query.filter_by(role="STUDENT")
+    total_base = User.query.filter_by(role="STUDENT").join(StudentProfile, User.profile).join(Internship, User.internship)
     if enforced_branch:
-        total_base = total_base.join(StudentProfile, User.profile).join(Internship, User.internship).filter(
-            _branch_filter_clause(enforced_branch)
-        )
+        total_base = total_base.filter(_branch_filter_clause(enforced_branch))
     total_candidates = total_base.count()
+    iie_candidates = total_base.filter(_is_iie_payment_expr()).count()
+    regular_candidates = max(0, total_candidates - iie_candidates)
+
+    segment_filter = (request.args.get("segment") or "").strip().upper()
+    query = _apply_candidate_segment_filter(query, segment_filter)
     total_count = query.count()
 
     try:
@@ -177,6 +194,11 @@ def _students_list_payload(host_url, enforced_branch=None):
     return {
         "count": total_count,
         "total_candidates": total_candidates,
+        "segment_counts": {
+            "REGULAR": regular_candidates,
+            "IIE": iie_candidates,
+            "ALL": total_candidates,
+        },
         "page": page,
         "results": results,
     }
@@ -1237,11 +1259,16 @@ def resend_receipt(pk):
 
 
 def _build_consolidated_report_data():
-    query = (
+    base_report_q = (
         User.query.filter_by(role="STUDENT")
         .join(StudentProfile, User.profile)
         .join(Internship, User.internship)
     )
+    all_rep_count = base_report_q.count()
+    iie_rep_count = base_report_q.filter(_is_iie_payment_expr()).count()
+    regular_rep_count = max(0, all_rep_count - iie_rep_count)
+
+    query = base_report_q
 
     search_filter = (request.args.get("search") or "").strip()
     if search_filter:
@@ -1273,6 +1300,9 @@ def _build_consolidated_report_data():
         query = query.filter(Internship.start_date == start_d)
     elif end_d:
         query = query.filter(db.or_(Internship.end_date == end_d, Internship.start_date == end_d))
+
+    segment_filter = (request.args.get("segment") or "").strip().upper()
+    query = _apply_candidate_segment_filter(query, segment_filter)
 
     users = query.order_by(_candidate_status_priority_expr().asc(), User.created_at.desc(), User.id.desc()).all()
 
@@ -1366,6 +1396,11 @@ def _build_consolidated_report_data():
         "summary": summary,
         "branch_wise": branch_wise,
         "records": records,
+        "segment_counts": {
+            "REGULAR": regular_rep_count,
+            "IIE": iie_rep_count,
+            "ALL": all_rep_count,
+        },
     }
 
 
@@ -1387,6 +1422,11 @@ def admin_consolidated_report_export():
     if fmt == "pdf":
         from services.receipt_pdf import render_consolidated_report_pdf
         parts = []
+        seg_arg = (request.args.get("segment") or "").strip().upper()
+        if seg_arg in ("IIE", "IIE_CANDIDATE_INTERN"):
+            parts.append("Segment: IIE Candidate Intern")
+        elif seg_arg in ("REGULAR", "PAID", "NON_IIE"):
+            parts.append("Segment: Regular Candidates")
         if request.args.get("search"):
             parts.append(f"Search: {request.args.get('search')}")
         if request.args.get("branch"):
@@ -1543,6 +1583,8 @@ def counseller_website_leads():
     from database import get_db_connection
 
     is_admin = getattr(getattr(g, "current_user", None), "role", "") == "ADMIN"
+    enforced_branch = None if is_admin else _counseller_enforced_branch()
+    can_edit_contact_branch = is_admin or (not enforced_branch) or (enforced_branch.strip().lower() == "100ft")
 
     track_map = {
         (t.source_type, int(t.source_id)): t
@@ -1724,6 +1766,14 @@ def counseller_website_leads():
             "created_at": wu.created_at.isoformat() if wu.created_at else "",
         })
 
+    # Scope non-admin Counsellers strictly to leads belonging to their assigned branch
+    if enforced_branch:
+        eb_low = enforced_branch.strip().lower()
+        leads = [
+            l for l in leads
+            if (l.get("branch") or "100ft").strip().lower() == eb_low
+        ]
+
     # Per-tab counts and overall counts before filters
     tab_counts = {
         "ALL": len(leads),
@@ -1806,6 +1856,8 @@ def counseller_website_leads():
 
     payload = {
         "is_admin": is_admin,
+        "assigned_branch": enforced_branch or "ALL",
+        "can_edit_contact_branch": can_edit_contact_branch,
         "tab_counts": tab_counts,
         "counts": counts,
         "count": len(filtered),
@@ -1828,6 +1880,8 @@ def counseller_update_website_lead(source_type, source_id):
     if src not in _SOURCE_LABELS:
         return jsonify({"detail": "Invalid lead source type."}), 400
     is_admin = getattr(getattr(g, "current_user", None), "role", "") == "ADMIN"
+    enforced_branch = None if is_admin else _counseller_enforced_branch()
+    can_edit_contact_branch = is_admin or (not enforced_branch) or (enforced_branch.strip().lower() == "100ft")
     if src in ("CLIENT_ENQUIRY", "JOB") and not is_admin:
         return jsonify({"detail": f"{_SOURCE_LABELS[src]} leads can only be accessed and updated from Admin panel."}), 403
 
@@ -1863,21 +1917,52 @@ def counseller_update_website_lead(source_type, source_id):
         tr = WebsiteLeadTracking.query.filter_by(source_type="CONTACT", source_id=source_id).first()
         if tr:
             tr.source_type = "CLIENT_ENQUIRY"
+
+    # Resolve current branch of the lead (from tracking, WEBSITE user, or default '100ft')
+    current_branch = getattr(tr, "branch", None) if tr else None
+    if not current_branch and src == "WEBSITE_SIGNUP":
+        wu = User.query.filter_by(id=source_id, role="WEBSITE").first()
+        current_branch = getattr(wu, "branch", None) if wu else None
+    current_branch = (current_branch or "100ft").strip() or "100ft"
+
+    if enforced_branch and current_branch.lower() != enforced_branch.strip().lower():
+        return jsonify({
+            "detail": f"Access denied: lead belongs to {current_branch}, not your branch ({enforced_branch})."
+        }), 403
+
+    req_branch = (data.get("branch") or "").strip()
+    if req_branch and req_branch.lower() != current_branch.lower() and not can_edit_contact_branch:
+        return jsonify({"detail": "Only 100ft branch or Admin can move a lead to another branch."}), 403
+
+    has_email_edit = "email" in data and data.get("email") is not None
+    has_phone_edit = "phone" in data and data.get("phone") is not None
+    if (has_email_edit or has_phone_edit) and not can_edit_contact_branch:
+        return jsonify({"detail": "Only 100ft branch or Admin can edit lead contact details."}), 403
+
     if not tr:
         tr = WebsiteLeadTracking(source_type=src, source_id=source_id)
         db.session.add(tr)
 
-    req_branch = (data.get("branch") or "").strip()
-    if req_branch:
+    if req_branch and can_edit_contact_branch:
         tr.branch = req_branch
     elif not getattr(tr, "branch", None):
-        user_branch = (getattr(g.current_user, "branch", None) or "").strip()
-        tr.branch = user_branch if (user_branch and user_branch.upper() != "ALL") else "100ft"
+        tr.branch = current_branch
 
     tr.status = norm_status
     tr.followup_date = followup_date
     tr.notes = notes
     tr.updated_by = getattr(g.current_user, "full_name", None) or getattr(g.current_user, "email", "Staff")
+
+    if can_edit_contact_branch and src == "WEBSITE_SIGNUP" and (has_email_edit or has_phone_edit):
+        wu = User.query.filter_by(id=source_id, role="WEBSITE").first()
+        if wu:
+            if has_email_edit and str(data["email"]).strip():
+                wu.email = str(data["email"]).strip().lower()
+            if has_phone_edit:
+                wu.phone = str(data["phone"]).strip() or None
+            if req_branch:
+                wu.branch = req_branch
+
     db.session.commit()
 
     # Sync back to legacy main website lead tables where applicable
@@ -1901,10 +1986,17 @@ def counseller_update_website_lead(source_type, source_id):
             cur = conn.cursor()
             ph = "%s" if db_type == "mysql" else "?"
             tbl = table_map[src]
-            cur.execute(
-                f"UPDATE {tbl} SET status = {ph}, notes = {ph} WHERE id = {ph}",
-                (status_label_map[norm_status], notes, source_id),
-            )
+            set_clauses = [f"status = {ph}", f"notes = {ph}"]
+            params = [status_label_map[norm_status], notes]
+            if can_edit_contact_branch:
+                if has_email_edit and str(data["email"]).strip():
+                    set_clauses.append(f"email = {ph}")
+                    params.append(str(data["email"]).strip())
+                if has_phone_edit:
+                    set_clauses.append(f"phone = {ph}")
+                    params.append(str(data["phone"]).strip())
+            params.append(source_id)
+            cur.execute(f"UPDATE {tbl} SET {', '.join(set_clauses)} WHERE id = {ph}", tuple(params))
             conn.commit()
             conn.close()
         except Exception:
@@ -1912,13 +2004,19 @@ def counseller_update_website_lead(source_type, source_id):
 
     return jsonify({
         "success": True,
-        "message": "Lead status saved successfully.",
+        "message": (
+            f"Lead moved to {tr.branch} branch and saved."
+            if (req_branch and req_branch.lower() != current_branch.lower())
+            else "Lead status saved successfully."
+        ),
         "lead": {
             "key": f"{src}:{source_id}",
             "source_type": src,
             "source_id": source_id,
             "status": tr.status,
             "branch": getattr(tr, "branch", None) or "100ft",
+            "email": str(data["email"]).strip() if (can_edit_contact_branch and has_email_edit) else None,
+            "phone": str(data["phone"]).strip() if (can_edit_contact_branch and has_phone_edit) else None,
             "followup_date": tr.followup_date or "",
             "notes": tr.notes or "",
             "updated_by": tr.updated_by or "",

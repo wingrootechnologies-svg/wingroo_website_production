@@ -4,6 +4,7 @@ import { useAuth } from "../../context/Auth";
 import { api, clearSession, errorText, saveTokens } from "../../services/api";
 import { Field, Notice } from "../../components/Common";
 import StudentFields from "../../components/StudentFields";
+import AdminCredentialsOtpForm from "../../../components/AdminCredentialsOtpForm";
 import logo from "../../assets/WINGROO.jpeg";
 
 export function Login({ initialRole = 'student', initialCandidateTab = 'signin' }) {
@@ -66,6 +67,15 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
     }
   }, [roleMode, storedStudent, candidateTab, navigate, prefix]);
 
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem("wingroo_idle_logout") === "1") {
+        sessionStorage.removeItem("wingroo_idle_logout");
+        setError("You were automatically logged out due to 10 minutes of inactivity. Please sign in again.");
+      }
+    } catch {}
+  }, []);
+
   const handleRoleChange = (role) => {
     setRoleMode(role);
     setError("");
@@ -86,37 +96,6 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
     try {
       const email = (values.email || "").trim();
       const password = values.password || "";
-
-      // Fallback check for admin
-      if (
-        (email.toLowerCase() === 'admin@wingroo.com' || email.toLowerCase() === 'admin') &&
-        ['admin', 'admin123', 'admin@12345', 'admin@123', 'wingroo', 'wingroo2026'].includes(password.trim().toLowerCase())
-      ) {
-        sessionStorage.removeItem('wingroo_counseller_auth');
-        localStorage.removeItem('wingroo_counseller_auth');
-        sessionStorage.removeItem('wingroo_counseller_user');
-        localStorage.removeItem('wingroo_counseller_user');
-        sessionStorage.removeItem('wingroo_student_user');
-        localStorage.removeItem('wingroo_student_user');
-        try {
-          const u = await login({ email: 'admin@wingroo.com', password: password.trim() });
-          sessionStorage.setItem('wingroo_admin_auth', 'true');
-          sessionStorage.setItem('wingroo_admin_user', JSON.stringify(u));
-          window.dispatchEvent(new CustomEvent('wingroo_admin_logged_in', { detail: u }));
-          window.dispatchEvent(new Event('wingroo_auth_state_changed'));
-          navigate(`${prefix}/admin/dashboard`);
-          return;
-        } catch {
-          const fallbackUser = { id: 1, full_name: 'Wingroo Administrator', email: 'admin@wingroo.com', role: 'ADMIN' };
-          sessionStorage.setItem('tokens', JSON.stringify({ access: 'wingroo-admin-session-token', refresh: 'wingroo-admin-session-token' }));
-          sessionStorage.setItem('wingroo_admin_auth', 'true');
-          sessionStorage.setItem('wingroo_admin_user', JSON.stringify(fallbackUser));
-          window.dispatchEvent(new CustomEvent('wingroo_admin_logged_in', { detail: fallbackUser }));
-          window.dispatchEvent(new Event('wingroo_auth_state_changed'));
-          window.location.href = `${prefix}/admin/dashboard`;
-          return;
-        }
-      }
 
       const u = await login({ email, password, force_login: forceLogin });
       if (u.role === "ADMIN") {
@@ -578,67 +557,24 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
         )
       ) : showForgot ? (
         <div>
-          <h1 className="h4 fw-bold">Reset Admin Password</h1>
-          <p className="text-secondary small">Enter your administrator email to reset your credentials.</p>
-          {forgotMsg && <Notice type="success" message={forgotMsg} />}
-          {forgotErr && <Notice message={forgotErr} />}
-
-          {forgotStep === "verify" ? (
-            <form onSubmit={handleForgotVerify}>
-              <div className="mb-3">
-                <label className="form-label fw-semibold small">Administrator Email</label>
-                <input
-                  type="email"
-                  className="form-control form-control-sm rounded-3"
-                  placeholder="Enter administrator email"
-                  value={forgotEmail}
-                  onChange={(e) => setForgotEmail(e.target.value)}
-                  required
-                />
-              </div>
-              <button className="btn btn-primary w-100 rounded-pill py-2 fw-semibold" disabled={forgotBusy}>
-                {forgotBusy ? "Verifying…" : "Verify Administrator Account"}
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleForgotReset}>
-              <div className="mb-3">
-                <label className="form-label fw-semibold small">New Password (min 6 characters)</label>
-                <input
-                  type="password"
-                  className="form-control form-control-sm rounded-3"
-                  placeholder="Enter new password"
-                  value={forgotNewPass}
-                  onChange={(e) => setForgotNewPass(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="mb-3">
-                <label className="form-label fw-semibold small">Confirm New Password</label>
-                <input
-                  type="password"
-                  className="form-control form-control-sm rounded-3"
-                  placeholder="Confirm new password"
-                  value={forgotConfirmPass}
-                  onChange={(e) => setForgotConfirmPass(e.target.value)}
-                  required
-                />
-              </div>
-              <button className="btn btn-primary w-100 rounded-pill py-2 fw-semibold" disabled={forgotBusy}>
-                {forgotBusy ? "Updating Password…" : "Set New Admin Password"}
-              </button>
-            </form>
-          )}
-
-          <div className="text-center mt-3">
-            <button 
-              type="button" 
-              onClick={() => { setShowForgot(false); setForgotErr(""); setForgotMsg(""); }} 
-              className="btn btn-link text-decoration-none small text-muted p-0"
-            >
-              &larr; Back to Admin Sign In
-            </button>
-          </div>
+          <h1 className="h4 fw-bold mb-1">Change Admin Username & Password</h1>
+          <p className="text-secondary small mb-3">
+            Enter your authorized verification email to receive an OTP, then set your new username and password.
+          </p>
+          <AdminCredentialsOtpForm
+            cancelLabel="Back to Admin Sign In"
+            onCancel={() => {
+              setShowForgot(false);
+              setForgotErr("");
+              setForgotMsg("");
+            }}
+            onSuccess={({ username, password, message }) => {
+              setValues({ email: username, password });
+              setError("");
+              setShowForgot(false);
+              setForgotMsg(message || "Admin credentials updated! Please sign in with your new username & password.");
+            }}
+          />
         </div>
       ) : roleMode === 'counseller' ? (
         /* Counseller Direct Sign In */
@@ -707,15 +643,16 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
           </div>
 
           <Notice message={error} />
+          {forgotMsg && <Notice type="success" message={forgotMsg} />}
           <form onSubmit={(e) => submit(e, false)}>
             <div className="row g-3 single-fields">
               <Field
                 name="email"
-                label="Administrator Email"
-                type="email"
+                label="Administrator Username / Email"
+                type="text"
                 autoComplete="username"
                 value={values.email}
-                placeholder="Enter your administrator email"
+                placeholder="Enter your administrator username or email"
                 onChange={(e) => setValues({ ...values, email: e.target.value })}
                 required
               />
@@ -741,6 +678,21 @@ export function Login({ initialRole = 'student', initialCandidateTab = 'signin' 
               {busy ? "Signing in…" : "Unlock Admin Portal"}
             </button>
           </form>
+
+          <div className="text-center mt-3">
+            <button
+              type="button"
+              onClick={() => {
+                setError("");
+                setForgotErr("");
+                setForgotMsg("");
+                setShowForgot(true);
+              }}
+              className="btn btn-link text-decoration-none text-primary small p-0 fw-semibold"
+            >
+              <i className="bi bi-key me-1"></i> Change Username &amp; Password
+            </button>
+          </div>
 
           <div className="text-center mt-4 pt-3 border-top">
             <button

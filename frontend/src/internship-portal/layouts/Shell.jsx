@@ -47,6 +47,7 @@ export default function Shell() {
     [`${prefix}/admin/counsellors`, "person-badge", "Counsellors"],
     [`${prefix}/admin/certificates`, "patch-check", "Certificates"],
     [`${prefix}/admin/reports`, "bar-chart-line", "Reports"],
+    [`${prefix}/admin/settings`, "gear", "Settings"],
     [`${prefix}/verify`, "qr-code-scan", "Verify certificate"],
   ];
 

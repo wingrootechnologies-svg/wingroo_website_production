@@ -1853,10 +1853,14 @@ class BackendQATestCase(unittest.TestCase):
             200,
         )
 
-        # 1. Verify filters (branch, status, start_date, end_date) + no branch_analytics for Counseller
-        c_filtered = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&branch=Hopes&status=FOLLOW_UP&search={suffix}", headers=c_headers).get_json()
+        # 1. Verify filters (branch, status, start_date, end_date) + branch-scoped Counseller vs Admin
+        a_filtered = self.client.get(f"/api/admin/leads/?tab=INTERNSHIP&branch=Hopes&status=FOLLOW_UP&search={suffix}", headers=admin_headers).get_json()
+        self.assertEqual(a_filtered["count"], 1)
+        self.assertEqual(a_filtered["results"][0]["source_id"], p3_id)
+
+        c_filtered = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&branch=100ft&status=NOT_INTERESTED&search={suffix}", headers=c_headers).get_json()
         self.assertEqual(c_filtered["count"], 1)
-        self.assertEqual(c_filtered["results"][0]["source_id"], p3_id)
+        self.assertEqual(c_filtered["results"][0]["source_id"], p2_id)
         self.assertNotIn("branch_analytics", c_filtered)
 
         c_date = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&start_date=2026-12-11&end_date=2026-12-11&search={suffix}", headers=c_headers).get_json()
@@ -2427,6 +2431,212 @@ class BackendQATestCase(unittest.TestCase):
                 if u:
                     db.session.delete(u)
             db.session.commit()
+
+    def test_39_iie_candidate_intern_segmented_tabs_candidates_and_reports(self):
+        """
+        QA Test:
+        1) When Counseller selects 'IIE Candidate Intern', that candidate appears ONLY in
+           segment=IIE on Admin Candidates (/api/admin/students/?segment=IIE) and is excluded from segment=REGULAR
+        2) Regular / paid candidates (e.g. UPI) appear ONLY in segment=REGULAR
+        3) Admin Consolidated Report (/api/admin/reports/consolidated/ & /export/) cleanly separates
+           segment=IIE and segment=REGULAR with accurate segment_counts & CSV/PDF export
+        """
+        import uuid
+        from models import db, User
+        suffix = uuid.uuid4().hex[:6]
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        c_id, c_headers, _ = self._create_and_login_counseller(f"t39_c_{suffix}@wingrootech.com", "pass39", branch="100ft")
+        expected_code = self.app.config.get("CANDIDATE_REGISTRATION_CODE", "wingroo")
+
+        # Register 2 candidates: one Regular (UPI), one IIE Candidate Intern
+        r_reg = self.client.post("/api/auth/register/", json={
+            "email": f"seg_reg_{suffix}@wingroo.in",
+            "full_name": f"Regular Pay {suffix}",
+            "password": "Pass@1234",
+            "confirm_password": "Pass@1234",
+            "candidate_code": expected_code,
+            "register_number": f"SRG{suffix.upper()}",
+            "branch": "100ft",
+            "start_date": "2026-12-05",
+            "mobile_number": "9876501010",
+            "college_name": "CIT",
+            "department": "CSE",
+            "course": "B.E",
+        })
+        self.assertEqual(r_reg.status_code, 201)
+        reg_uid = r_reg.get_json()["user"]["id"]
+
+        r_iie = self.client.post("/api/auth/register/", json={
+            "email": f"seg_iie_{suffix}@wingroo.in",
+            "full_name": f"IIE Track {suffix}",
+            "password": "Pass@1234",
+            "confirm_password": "Pass@1234",
+            "candidate_code": expected_code,
+            "register_number": f"SII{suffix.upper()}",
+            "branch": "100ft",
+            "start_date": "2026-12-05",
+            "mobile_number": "9876502020",
+            "college_name": "PSG",
+            "department": "IT",
+            "course": "B.Tech",
+        })
+        self.assertEqual(r_iie.status_code, 201)
+        iie_uid = r_iie.get_json()["user"]["id"]
+
+        # Counseller marks one as UPI and one as IIE Candidate Intern
+        self.assertEqual(
+            self.client.post(
+                f"/api/counseller/students/{reg_uid}/send-to-admin/",
+                json={"payment_method": "UPI", "payment_amount": "500"},
+                headers=c_headers,
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.patch(
+                f"/api/counseller/students/{iie_uid}/payment/",
+                json={"payment_method": "IIE Candidate Intern"},
+                headers=c_headers,
+            ).status_code,
+            200,
+        )
+
+        # Verify segmented tabs on Admin Candidates
+        s_reg = self.client.get(f"/api/admin/students/?segment=REGULAR&search={suffix}", headers=admin_headers).get_json()
+        s_iie = self.client.get(f"/api/admin/students/?segment=IIE&search={suffix}", headers=admin_headers).get_json()
+        self.assertEqual([x["id"] for x in s_reg["results"]], [reg_uid])
+        self.assertEqual([x["id"] for x in s_iie["results"]], [iie_uid])
+        self.assertGreaterEqual(s_reg["segment_counts"]["REGULAR"], 1)
+        self.assertGreaterEqual(s_reg["segment_counts"]["IIE"], 1)
+
+        # Verify segmented tabs on Admin Consolidated Report & Export
+        rep_reg = self.client.get(f"/api/admin/reports/consolidated/?segment=REGULAR&search={suffix}", headers=admin_headers).get_json()
+        rep_iie = self.client.get(f"/api/admin/reports/consolidated/?segment=IIE&search={suffix}", headers=admin_headers).get_json()
+        self.assertEqual([x["id"] for x in rep_reg["records"]], [reg_uid])
+        self.assertEqual([x["id"] for x in rep_iie["records"]], [iie_uid])
+        self.assertEqual(rep_iie["summary"]["total_candidates"], 1)
+        self.assertEqual(rep_iie["summary"]["total_amount_collected"], 0.0)
+        self.assertEqual(rep_reg["summary"]["total_amount_collected"], 500.0)
+
+        csv_iie = self.client.get(f"/api/admin/reports/consolidated/export/?format=csv&segment=IIE&search={suffix}", headers=admin_headers)
+        self.assertEqual(csv_iie.status_code, 200)
+        self.assertIn(f"IIE Track {suffix}".encode(), csv_iie.data)
+        self.assertNotIn(f"Regular Pay {suffix}".encode(), csv_iie.data)
+
+        pdf_iie = self.client.get(f"/api/admin/reports/consolidated/export/?format=pdf&segment=IIE&search={suffix}", headers=admin_headers)
+        self.assertEqual(pdf_iie.status_code, 200)
+        self.assertIn(b"%PDF", pdf_iie.data[:16])
+
+        with self.app.app_context():
+            for del_id in (reg_uid, iie_uid, c_id):
+                u = User.query.filter_by(id=del_id).first()
+                if u:
+                    db.session.delete(u)
+            db.session.commit()
+
+    def test_40_leads_branch_scoping_and_100ft_only_contact_branch_edit(self):
+        """
+        QA Test:
+        1) Leads are strictly scoped to each Counseller's assigned branch (e.g. 100ft only sees 100ft; Hopes only sees Hopes)
+        2) Only 100ft Counseller (and Admin) can edit Contact (email/phone) and move a lead to another branch
+        3) Other branches (e.g. Hopes) cannot edit Contact or Branch (HTTP 403) but can update lead status
+        """
+        import uuid
+        from models import db, User, WebsiteLeadTracking
+        from database import get_db_connection
+
+        suffix = uuid.uuid4().hex[:6]
+        admin_headers = {"Authorization": "Bearer wingroo-admin-session-token"}
+        c100_id, c100_headers, _ = self._create_and_login_counseller(f"t40_100ft_{suffix}@wingrootech.com", "pass40", branch="100ft")
+        chopes_id, chopes_headers, _ = self._create_and_login_counseller(f"t40_hopes_{suffix}@wingrootech.com", "pass40", branch="Hopes")
+
+        conn, db_type = get_db_connection()
+        ph = "%s" if db_type == "mysql" else "?"
+        cur = conn.cursor()
+        cur.execute(
+            f"INSERT INTO internship_applications (name, email, phone, college, course, year, internship_type, technology, message, status, created_at) VALUES ({ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph},{ph})",
+            (f"Lead Scope {suffix}", f"orig_{suffix}@wingroo-test.local", "9000010001", "PSG", "CSE", "3rd", "College Internship", "AI", "msg", "Under Review", "2026-12-20 10:00:00"),
+        )
+        lead_id = cur.lastrowid
+        conn.commit()
+        conn.close()
+
+        # 1. Initially defaults to 100ft -> 100ft counsellor sees it; Hopes counsellor does NOT
+        l100 = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&search={suffix}", headers=c100_headers).get_json()
+        lhopes = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&search={suffix}", headers=chopes_headers).get_json()
+        self.assertTrue(l100["can_edit_contact_branch"])
+        self.assertFalse(lhopes["can_edit_contact_branch"])
+        self.assertEqual([x["source_id"] for x in l100["results"]], [lead_id])
+        self.assertEqual(lhopes["results"], [])
+
+        # 2. 100ft counsellor edits contact (email/phone) and moves lead to Hopes
+        mv_res = self.client.put(
+            f"/api/counseller/leads/INTERNSHIP/{lead_id}/",
+            json={
+                "status": "NEW",
+                "branch": "Hopes",
+                "email": f"moved_{suffix}@wingroo-test.local",
+                "phone": "9888877777",
+            },
+            headers=c100_headers,
+        )
+        self.assertEqual(mv_res.status_code, 200, mv_res.get_data(as_text=True))
+
+        # 3. Now 100ft counsellor no longer sees it; Hopes counsellor sees it with updated contact
+        l100_after = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&search={suffix}", headers=c100_headers).get_json()
+        lhopes_after = self.client.get(f"/api/counseller/leads/?tab=INTERNSHIP&search={suffix}", headers=chopes_headers).get_json()
+        self.assertEqual(l100_after["results"], [])
+        self.assertEqual(len(lhopes_after["results"]), 1)
+        self.assertEqual(lhopes_after["results"][0]["branch"], "Hopes")
+        self.assertEqual(lhopes_after["results"][0]["email"], f"moved_{suffix}@wingroo-test.local")
+        self.assertEqual(lhopes_after["results"][0]["phone"], "9888877777")
+
+        # 4. Hopes counsellor CANNOT change branch or contact (403)
+        bad_br = self.client.put(
+            f"/api/counseller/leads/INTERNSHIP/{lead_id}/",
+            json={"status": "CONVERTED", "branch": "100ft"},
+            headers=chopes_headers,
+        )
+        self.assertEqual(bad_br.status_code, 403)
+        bad_ph = self.client.put(
+            f"/api/counseller/leads/INTERNSHIP/{lead_id}/",
+            json={"status": "CONVERTED", "phone": "9111122222"},
+            headers=chopes_headers,
+        )
+        self.assertEqual(bad_ph.status_code, 403)
+
+        # 5. Hopes counsellor CAN update status without branch/contact changes; 100ft counsellor gets 403 on Hopes lead
+        ok_hopes = self.client.put(
+            f"/api/counseller/leads/INTERNSHIP/{lead_id}/",
+            json={"status": "CONVERTED", "notes": "Joined Hopes"},
+            headers=chopes_headers,
+        )
+        self.assertEqual(ok_hopes.status_code, 200)
+        denied_100 = self.client.put(
+            f"/api/counseller/leads/INTERNSHIP/{lead_id}/",
+            json={"status": "CONVERTED"},
+            headers=c100_headers,
+        )
+        self.assertEqual(denied_100.status_code, 403)
+
+        # Admin still sees all branches
+        adm_res = self.client.get(f"/api/admin/leads/?tab=INTERNSHIP&search={suffix}", headers=admin_headers).get_json()
+        self.assertEqual([x["source_id"] for x in adm_res["results"]], [lead_id])
+
+        # Cleanup
+        with self.app.app_context():
+            for del_id in (c100_id, chopes_id):
+                u = User.query.filter_by(id=del_id).first()
+                if u:
+                    db.session.delete(u)
+            WebsiteLeadTracking.query.filter_by(source_type="INTERNSHIP", source_id=lead_id).delete(synchronize_session=False)
+            db.session.commit()
+        conn, db_type = get_db_connection()
+        ph = "%s" if db_type == "mysql" else "?"
+        cur = conn.cursor()
+        cur.execute(f"DELETE FROM internship_applications WHERE id = {ph}", (lead_id,))
+        conn.commit()
+        conn.close()
 
 
 if __name__ == "__main__":

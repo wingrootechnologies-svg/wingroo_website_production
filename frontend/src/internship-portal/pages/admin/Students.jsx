@@ -11,6 +11,11 @@ import {
 } from "../../components/Common";
 import { PROJECT_OPTIONS, BRANCH_OPTIONS, DURATION_OPTIONS, sortCandidatesByStatus } from "../../components/StudentFields";
 
+const CANDIDATE_SEGMENTS = [
+  { key: "REGULAR", label: "Candidates", icon: "people-fill" },
+  { key: "IIE", label: "IIE Candidate Intern", icon: "mortarboard-fill" },
+];
+
 const FILTER_KEYS = [
   "search",
   "project_name",
@@ -41,11 +46,14 @@ export default function Students() {
     [deleteTarget, setDeleteTarget] = useState(null);
   const location = useLocation();
   const prefix = location.pathname.startsWith("/internship") ? "/internship" : "";
+  const rawSegment = (searchParams.get("segment") || "REGULAR").trim().toUpperCase();
+  const activeSegment = rawSegment === "IIE" ? "IIE" : "REGULAR";
   const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
   const paramsKey = searchParams.toString();
 
-  function applyQuery(nextFilters, nextPage = 1) {
+  function applyQuery(nextFilters, nextPage = 1, nextSegment = activeSegment) {
     const params = new URLSearchParams();
+    if (nextSegment === "IIE") params.set("segment", "IIE");
     for (const key of FILTER_KEYS) {
       const val = (nextFilters[key] || "").trim();
       if (val) params.set(key, val);
@@ -54,16 +62,22 @@ export default function Students() {
     setSearchParams(params);
   }
 
+  function switchSegment(segKey) {
+    setError("");
+    setSuccessMsg("");
+    applyQuery(filters, 1, segKey);
+  }
+
   function updateImmediateFilter(key, value) {
     const next = { ...filters, [key]: value };
     setFilters(next);
-    applyQuery(next, 1);
+    applyQuery(next, 1, activeSegment);
   }
 
   function refreshStudentsSilent() {
     const currentFilters = readFiltersFromParams(searchParams);
     api
-      .get("/admin/students/", { params: { ...currentFilters, page } })
+      .get("/admin/students/", { params: { ...currentFilters, segment: activeSegment, page } })
       .then((r) => setData(r.data))
       .catch(() => {});
   }
@@ -312,7 +326,7 @@ export default function Students() {
     setData(null);
     setError("");
     api
-      .get("/admin/students/", { params: { ...currentFilters, page } })
+      .get("/admin/students/", { params: { ...currentFilters, segment: activeSegment, page } })
       .then((r) => {
         if (live) setData(r.data);
       })
@@ -323,7 +337,7 @@ export default function Students() {
     return () => {
       live = false;
     };
-  }, [paramsKey, page]);
+  }, [paramsKey, page, activeSegment]);
   return (
     <>
       <div className="d-flex justify-content-between align-items-end flex-wrap gap-3 mb-3">
@@ -342,14 +356,53 @@ export default function Students() {
               <i className="bi bi-people-fill me-2" aria-hidden="true"></i>
               Total Candidates: {data.total_candidates ?? data.count}
             </div>
-            {data.total_candidates != null && data.count !== data.total_candidates && (
+            {data.segment_counts?.[activeSegment] != null && data.count !== data.segment_counts[activeSegment] ? (
               <div className="bg-light text-dark border rounded-pill px-3 py-2 fw-semibold">
                 Filtered: {data.count}
               </div>
-            )}
+            ) : activeSegment === "IIE" ? (
+              <div className="bg-info-subtle text-info-emphasis border border-info-subtle rounded-pill px-3 py-2 fw-semibold">
+                IIE Candidate Intern: {data.count}
+              </div>
+            ) : null}
           </div>
         )}
       </div>
+
+      {/* Segmented Tabs: Regular Candidates vs IIE Candidate Intern */}
+      <div
+        className="d-inline-flex flex-wrap gap-1 p-1 bg-light border rounded-3 mb-3 shadow-sm"
+        role="tablist"
+        aria-label="Candidate categories"
+      >
+        {CANDIDATE_SEGMENTS.map((seg) => {
+          const isActive = activeSegment === seg.key;
+          const cnt = data?.segment_counts?.[seg.key] ?? 0;
+          return (
+            <button
+              key={seg.key}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              className={`btn btn-sm d-inline-flex align-items-center gap-2 px-3 py-2 rounded-2 ${
+                isActive ? "btn-primary fw-semibold shadow-sm" : "btn-light text-secondary border-0"
+              }`}
+              onClick={() => switchSegment(seg.key)}
+            >
+              <i className={`bi bi-${seg.icon}`}></i>
+              <span>{seg.label}</span>
+              <span
+                className={`badge rounded-pill ${
+                  isActive ? "bg-white text-primary" : "bg-secondary-subtle text-dark"
+                }`}
+              >
+                {cnt}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       <section className="card p-4">
         <form
           className="row g-3 mb-4"
@@ -499,7 +552,7 @@ export default function Students() {
               className="btn btn-light"
               onClick={() => {
                 setFilters({});
-                setSearchParams({});
+                applyQuery({}, 1, activeSegment);
               }}
             >
               Clear
