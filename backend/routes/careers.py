@@ -113,3 +113,100 @@ def list_job_applications():
         return jsonify({'success': False, 'message': str(e), 'applications': []}), 500
     finally:
         conn.close()
+
+
+def _serialize_job(row):
+    item = dict(row)
+    raw_skills = item.get('skills') or ''
+    if isinstance(raw_skills, list):
+        skills_list = [str(s).strip() for s in raw_skills if str(s).strip()]
+    else:
+        skills_list = [s.strip() for s in str(raw_skills).split(',') if s.strip()]
+    item['skills'] = skills_list
+    item['skills_text'] = ', '.join(skills_list)
+    item['type'] = item.get('job_type') or 'Full-Time'
+    if item.get('created_at') is not None:
+        item['created_at'] = str(item['created_at'])
+    return item
+
+
+@careers_bp.route('/api/careers/jobs', methods=['GET'])
+def list_job_postings():
+    include_inactive = request.args.get('include_inactive') in ('1', 'true', 'yes')
+    conn, db_type = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        if include_inactive:
+            cursor.execute("SELECT * FROM job_postings ORDER BY id DESC")
+        else:
+            cursor.execute("SELECT * FROM job_postings WHERE status = 'Active' ORDER BY id DESC")
+        rows = cursor.fetchall()
+        jobs = [_serialize_job(r) for r in rows] if rows else []
+        return jsonify({'success': True, 'jobs': jobs, 'total': len(jobs)})
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e), 'jobs': []}), 500
+    finally:
+        conn.close()
+
+
+@careers_bp.route('/api/careers/jobs', methods=['POST'])
+def create_job_posting():
+    data = request.get_json() or {}
+    title = (data.get('title') or '').strip()
+    department = (data.get('department') or 'Engineering & Innovation').strip()
+    location = (data.get('location') or 'Coimbatore / Hybrid').strip()
+    job_type = (data.get('job_type') or data.get('type') or 'Full-Time').strip()
+    experience = (data.get('experience') or '0 – 2 Years / Freshers Welcome').strip()
+    highlight = (data.get('highlight') or 'Join Wingroo Tech Team').strip()
+    skills_raw = data.get('skills') or ''
+    if isinstance(skills_raw, list):
+        skills_str = ', '.join(str(s).strip() for s in skills_raw if str(s).strip())
+    else:
+        skills_str = str(skills_raw).strip()
+    description = (data.get('description') or '').strip()
+    status = (data.get('status') or 'Active').strip() or 'Active'
+
+    if not title or not description:
+        return jsonify({
+            'success': False,
+            'message': 'Job Title and Description are required.'
+        }), 400
+
+    conn, db_type = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        ph = '%s' if db_type == 'mysql' else '?'
+        sql = f"""
+        INSERT INTO job_postings
+        (title, department, location, job_type, experience, highlight, skills, description, status)
+        VALUES ({', '.join([ph] * 9)})
+        """
+        cursor.execute(sql, (title, department, location, job_type, experience, highlight, skills_str, description, status))
+        new_id = cursor.lastrowid
+        conn.commit()
+        cursor.execute(f"SELECT * FROM job_postings WHERE id = {ph}", (new_id,))
+        row = cursor.fetchone()
+        return jsonify({
+            'success': True,
+            'message': 'Job posting published successfully to Careers!',
+            'job': _serialize_job(row) if row else {'id': new_id, 'title': title}
+        }), 201
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'Failed to create job posting: {str(e)}'}), 500
+    finally:
+        conn.close()
+
+
+@careers_bp.route('/api/careers/jobs/<int:job_id>', methods=['DELETE'])
+def delete_job_posting(job_id):
+    conn, db_type = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        ph = '%s' if db_type == 'mysql' else '?'
+        cursor.execute(f"DELETE FROM job_postings WHERE id = {ph}", (job_id,))
+        conn.commit()
+        return jsonify({'success': True, 'message': 'Job posting deleted successfully.'})
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'Failed to delete job posting: {str(e)}'}), 500
+    finally:
+        conn.close()

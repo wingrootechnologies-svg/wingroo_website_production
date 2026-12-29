@@ -22,7 +22,8 @@ import {
   LogIn,
   LogOut,
   KeyRound,
-  Images
+  Images,
+  Briefcase
 } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
 import { useIdleLogout } from '../hooks/useIdleLogout';
@@ -68,6 +69,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
   const [events, setEvents] = useState([]);
   const [collegeInternships, setCollegeInternships] = useState([]);
   const [photos, setPhotos] = useState([]);
+  const [jobPostings, setJobPostings] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -131,6 +133,20 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
   const [collegeInternshipUploading, setCollegeInternshipUploading] = useState(false);
   const [collegeInternshipSuccessMsg, setCollegeInternshipSuccessMsg] = useState('');
 
+  // Form states for creating new job posting (Careers)
+  const [newJobPosting, setNewJobPosting] = useState({
+    title: '',
+    department: 'Engineering & Innovation',
+    location: 'Coimbatore / Hybrid',
+    job_type: 'Full-Time',
+    experience: '0 – 2 Years / Freshers Welcome',
+    highlight: '',
+    skills: '',
+    description: ''
+  });
+  const [jobPostingBusy, setJobPostingBusy] = useState(false);
+  const [jobPostingSuccessMsg, setJobPostingSuccessMsg] = useState('');
+
   // Helper to auto-format Google Drive links into high-res direct web links
   const formatMediaUrl = (url, mediaType = 'image') => {
     if (!url) return '';
@@ -168,11 +184,12 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
   const loadAllData = async () => {
     setLoading(true);
     try {
-      const [photoRes, ciRes, projRes, evRes] = await Promise.all([
+      const [photoRes, ciRes, projRes, evRes, jobRes] = await Promise.all([
         fetch(`${API_BASE}/api/gallery-photos`),
         fetch(`${API_BASE}/api/college-internships`),
         fetch(`${API_BASE}/api/projects`),
-        fetch(`${API_BASE}/api/events`)
+        fetch(`${API_BASE}/api/events`),
+        fetch(`${API_BASE}/api/careers/jobs?include_inactive=1`)
       ]);
 
       if (photoRes.ok) {
@@ -182,6 +199,10 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
       if (ciRes.ok) {
         const ciData = await ciRes.json();
         if (ciData.success) setCollegeInternships(ciData.internships || []);
+      }
+      if (jobRes.ok) {
+        const jobData = await jobRes.json();
+        if (jobData.success) setJobPostings(jobData.jobs || []);
       }
       if (projRes.ok) {
         const projData = await projRes.json();
@@ -285,7 +306,12 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
         setForgotUserId(1);
         setForgotMsg('Admin account verified for Wingroo Administrator. Please set your new password.');
         setForgotStep('reset');
-      } else {
+      } else if (activeTab === 'jobs') {
+      csvContent += 'ID,Title,Department,Location,Type,Experience,Highlight,Skills,Status,Created At\n';
+      jobPostings.forEach(jb => {
+        csvContent += [jb.id, esc(jb.title), esc(jb.department), esc(jb.location), esc(jb.type || jb.job_type), esc(jb.experience), esc(jb.highlight), esc((jb.skills || []).join('; ')), esc(jb.status), esc(jb.created_at)].join(',') + '\n';
+      });
+    } else {
         setForgotErr(err.message || 'Administrator email address not found in system.');
       }
     } finally {
@@ -423,7 +449,12 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
         await loadAllData();
         notifyWebsiteRefresh();
         setTimeout(() => setPhotoSuccessMsg(''), 4000);
-      } else {
+      } else if (activeTab === 'jobs') {
+      csvContent += 'ID,Title,Department,Location,Type,Experience,Highlight,Skills,Status,Created At\n';
+      jobPostings.forEach(jb => {
+        csvContent += [jb.id, esc(jb.title), esc(jb.department), esc(jb.location), esc(jb.type || jb.job_type), esc(jb.experience), esc(jb.highlight), esc((jb.skills || []).join('; ')), esc(jb.status), esc(jb.created_at)].join(',') + '\n';
+      });
+    } else {
         alert(data.message || 'Error publishing photo(s).');
       }
     } catch (err) {
@@ -443,7 +474,12 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
       if (data.success) {
         setPhotos(prev => prev.filter(item => item.id !== id));
         notifyWebsiteRefresh();
-      } else {
+      } else if (activeTab === 'jobs') {
+      csvContent += 'ID,Title,Department,Location,Type,Experience,Highlight,Skills,Status,Created At\n';
+      jobPostings.forEach(jb => {
+        csvContent += [jb.id, esc(jb.title), esc(jb.department), esc(jb.location), esc(jb.type || jb.job_type), esc(jb.experience), esc(jb.highlight), esc((jb.skills || []).join('; ')), esc(jb.status), esc(jb.created_at)].join(',') + '\n';
+      });
+    } else {
         alert(data.message || 'Failed to delete photo.');
       }
     } catch (err) {
@@ -460,7 +496,12 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
       const data = await uploadMediaFile(file);
       if (data.media_type === 'video') {
         setNewProject(prev => ({ ...prev, videoUrl: data.url, mediaType: 'video' }));
-      } else {
+      } else if (activeTab === 'jobs') {
+      csvContent += 'ID,Title,Department,Location,Type,Experience,Highlight,Skills,Status,Created At\n';
+      jobPostings.forEach(jb => {
+        csvContent += [jb.id, esc(jb.title), esc(jb.department), esc(jb.location), esc(jb.type || jb.job_type), esc(jb.experience), esc(jb.highlight), esc((jb.skills || []).join('; ')), esc(jb.status), esc(jb.created_at)].join(',') + '\n';
+      });
+    } else {
         setNewProject(prev => ({ ...prev, image: data.url, mediaType: 'image' }));
       }
     } catch (err) {
@@ -538,7 +579,12 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
         loadAllData();
         notifyWebsiteRefresh();
         setTimeout(() => setProjectSuccessMsg(''), 4000);
-      } else {
+      } else if (activeTab === 'jobs') {
+      csvContent += 'ID,Title,Department,Location,Type,Experience,Highlight,Skills,Status,Created At\n';
+      jobPostings.forEach(jb => {
+        csvContent += [jb.id, esc(jb.title), esc(jb.department), esc(jb.location), esc(jb.type || jb.job_type), esc(jb.experience), esc(jb.highlight), esc((jb.skills || []).join('; ')), esc(jb.status), esc(jb.created_at)].join(',') + '\n';
+      });
+    } else {
         alert(data.message || 'Error posting project.');
       }
     } catch (err) {
@@ -557,7 +603,12 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
       if (data.success) {
         setProjects(prev => prev.filter(p => p.id !== id));
         notifyWebsiteRefresh();
-      } else {
+      } else if (activeTab === 'jobs') {
+      csvContent += 'ID,Title,Department,Location,Type,Experience,Highlight,Skills,Status,Created At\n';
+      jobPostings.forEach(jb => {
+        csvContent += [jb.id, esc(jb.title), esc(jb.department), esc(jb.location), esc(jb.type || jb.job_type), esc(jb.experience), esc(jb.highlight), esc((jb.skills || []).join('; ')), esc(jb.status), esc(jb.created_at)].join(',') + '\n';
+      });
+    } else {
         alert(data.message || 'Failed to delete project.');
       }
     } catch (err) {
@@ -595,7 +646,12 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
         loadAllData();
         notifyWebsiteRefresh();
         setTimeout(() => setEventSuccessMsg(''), 4000);
-      } else {
+      } else if (activeTab === 'jobs') {
+      csvContent += 'ID,Title,Department,Location,Type,Experience,Highlight,Skills,Status,Created At\n';
+      jobPostings.forEach(jb => {
+        csvContent += [jb.id, esc(jb.title), esc(jb.department), esc(jb.location), esc(jb.type || jb.job_type), esc(jb.experience), esc(jb.highlight), esc((jb.skills || []).join('; ')), esc(jb.status), esc(jb.created_at)].join(',') + '\n';
+      });
+    } else {
         alert(data.message || 'Error posting event.');
       }
     } catch (err) {
@@ -614,7 +670,12 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
       if (data.success) {
         setEvents(prev => prev.filter(ev => ev.id !== id));
         notifyWebsiteRefresh();
-      } else {
+      } else if (activeTab === 'jobs') {
+      csvContent += 'ID,Title,Department,Location,Type,Experience,Highlight,Skills,Status,Created At\n';
+      jobPostings.forEach(jb => {
+        csvContent += [jb.id, esc(jb.title), esc(jb.department), esc(jb.location), esc(jb.type || jb.job_type), esc(jb.experience), esc(jb.highlight), esc((jb.skills || []).join('; ')), esc(jb.status), esc(jb.created_at)].join(',') + '\n';
+      });
+    } else {
         alert(data.message || 'Failed to delete event.');
       }
     } catch (err) {
@@ -657,7 +718,12 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
         loadAllData();
         notifyWebsiteRefresh();
         setTimeout(() => setCollegeInternshipSuccessMsg(''), 4000);
-      } else {
+      } else if (activeTab === 'jobs') {
+      csvContent += 'ID,Title,Department,Location,Type,Experience,Highlight,Skills,Status,Created At\n';
+      jobPostings.forEach(jb => {
+        csvContent += [jb.id, esc(jb.title), esc(jb.department), esc(jb.location), esc(jb.type || jb.job_type), esc(jb.experience), esc(jb.highlight), esc((jb.skills || []).join('; ')), esc(jb.status), esc(jb.created_at)].join(',') + '\n';
+      });
+    } else {
         alert(data.message || 'Error posting college internship.');
       }
     } catch (err) {
@@ -676,11 +742,74 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
       if (data.success) {
         setCollegeInternships(prev => prev.filter(item => item.id !== id));
         notifyWebsiteRefresh();
-      } else {
+      } else if (activeTab === 'jobs') {
+      csvContent += 'ID,Title,Department,Location,Type,Experience,Highlight,Skills,Status,Created At\n';
+      jobPostings.forEach(jb => {
+        csvContent += [jb.id, esc(jb.title), esc(jb.department), esc(jb.location), esc(jb.type || jb.job_type), esc(jb.experience), esc(jb.highlight), esc((jb.skills || []).join('; ')), esc(jb.status), esc(jb.created_at)].join(',') + '\n';
+      });
+    } else {
         alert(data.message || 'Failed to delete college internship.');
       }
     } catch (err) {
       alert('Failed to delete college internship: ' + err.message);
+    }
+  };
+
+  const handlePostJob = async (e) => {
+    e.preventDefault();
+    if (!newJobPosting.title.trim() || !newJobPosting.description.trim()) {
+      alert('Please fill Job Title and Description.');
+      return;
+    }
+
+    setJobPostingBusy(true);
+    setJobPostingSuccessMsg('');
+    try {
+      const res = await fetch(`${API_BASE}/api/careers/jobs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newJobPosting)
+      });
+      const data = await res.json();
+      if (data.success) {
+        setJobPostingSuccessMsg('Job posting published to Careers section!');
+        setNewJobPosting({
+          title: '',
+          department: 'Engineering & Innovation',
+          location: 'Coimbatore / Hybrid',
+          job_type: 'Full-Time',
+          experience: '0 – 2 Years / Freshers Welcome',
+          highlight: '',
+          skills: '',
+          description: ''
+        });
+        loadAllData();
+        notifyWebsiteRefresh();
+        setTimeout(() => setJobPostingSuccessMsg(''), 4000);
+      } else {
+        alert(data.message || 'Error posting job.');
+      }
+    } catch (err) {
+      alert('Failed to connect to backend server: ' + err.message);
+    } finally {
+      setJobPostingBusy(false);
+    }
+  };
+
+  const handleDeleteJob = async (id, e) => {
+    e.stopPropagation();
+    if (!window.confirm(`Are you sure you want to delete job posting #${id}?`)) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/careers/jobs/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.success) {
+        setJobPostings(prev => prev.filter(j => j.id !== id));
+        notifyWebsiteRefresh();
+      } else {
+        alert(data.message || 'Failed to delete job posting.');
+      }
+    } catch (err) {
+      alert('Failed to delete job posting: ' + err.message);
     }
   };
 
@@ -707,6 +836,11 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
       csvContent += 'ID,Title,Heading,Category,Tags,Media URL,Demo URL\n';
       projects.forEach(p => {
         csvContent += [p.id, esc(p.title), esc(p.heading), esc(p.category), esc((p.tags || []).join('; ')), esc(p.videoUrl || p.image || ''), esc(p.demoUrl || '')].join(',') + '\n';
+      });
+    } else if (activeTab === 'jobs') {
+      csvContent += 'ID,Title,Department,Location,Type,Experience,Highlight,Skills,Status,Created At\n';
+      jobPostings.forEach(jb => {
+        csvContent += [jb.id, esc(jb.title), esc(jb.department), esc(jb.location), esc(jb.type || jb.job_type), esc(jb.experience), esc(jb.highlight), esc((jb.skills || []).join('; ')), esc(jb.status), esc(jb.created_at)].join(',') + '\n';
       });
     } else {
       csvContent += 'ID,Title,Tagline,Badge,Date,Location,Poster URL\n';
@@ -755,6 +889,14 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
     (ci.badge && ci.badge.toLowerCase().includes(q)) ||
     (ci.mode && ci.mode.toLowerCase().includes(q)) ||
     (ci.description && ci.description.toLowerCase().includes(q))
+  );
+
+  const filteredJobPostings = jobPostings.filter(jb =>
+    (jb.title && jb.title.toLowerCase().includes(q)) ||
+    (jb.department && jb.department.toLowerCase().includes(q)) ||
+    (jb.location && jb.location.toLowerCase().includes(q)) ||
+    (jb.skills_text && jb.skills_text.toLowerCase().includes(q)) ||
+    (jb.description && jb.description.toLowerCase().includes(q))
   );
 
   return (
@@ -1011,6 +1153,16 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                   <div className="admin-stat-label">Public Events</div>
                 </div>
               </div>
+
+              <div className="admin-stat-card">
+                <div className="admin-stat-icon-wrap" style={{ background: '#eff6ff', color: '#2563eb' }}>
+                  <Briefcase size={24} />
+                </div>
+                <div>
+                  <div className="admin-stat-val">{jobPostings.length}</div>
+                  <div className="admin-stat-label">Job Postings</div>
+                </div>
+              </div>
             </div>
 
             {/* Controls Bar: 4 Clean Tabs, Search, Export */}
@@ -1047,6 +1199,14 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                   <CalendarCheck size={16} />
                   <span>Events Postings</span>
                   <span className="admin-tab-count">{events.length}</span>
+                </button>
+                <button
+                  className={`admin-tab-btn ${activeTab === 'jobs' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('jobs')}
+                >
+                  <Briefcase size={16} />
+                  <span>Job Postings</span>
+                  <span className="admin-tab-count">{jobPostings.length}</span>
                 </button>
               </div>
 
@@ -1434,7 +1594,12 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                             const val = formatMediaUrl(e.target.value, newProject.mediaType);
                             if (newProject.mediaType === 'video') {
                               setNewProject({ ...newProject, videoUrl: val });
-                            } else {
+                            } else if (activeTab === 'jobs') {
+      csvContent += 'ID,Title,Department,Location,Type,Experience,Highlight,Skills,Status,Created At\n';
+      jobPostings.forEach(jb => {
+        csvContent += [jb.id, esc(jb.title), esc(jb.department), esc(jb.location), esc(jb.type || jb.job_type), esc(jb.experience), esc(jb.highlight), esc((jb.skills || []).join('; ')), esc(jb.status), esc(jb.created_at)].join(',') + '\n';
+      });
+    } else {
                               setNewProject({ ...newProject, image: val });
                             }
                           }}
@@ -2051,6 +2216,187 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                           <tr>
                             <td colSpan="7" style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
                               No college internships found. Use the form above to post a new cohort!
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 5: JOB POSTINGS (CAREERS SECTION) */}
+            {activeTab === 'jobs' && (
+              <div>
+                <div className="admin-post-form-card">
+                  <div className="admin-form-header">
+                    <h4 className="admin-form-title">
+                      <Briefcase size={20} style={{ color: '#2563eb' }} />
+                      <span>Post New Job Opening (Appears in Website Careers Section)</span>
+                    </h4>
+                    {jobPostingSuccessMsg && (
+                      <span className="admin-post-success-msg">
+                        <CheckCircle size={16} />
+                        {jobPostingSuccessMsg}
+                      </span>
+                    )}
+                  </div>
+
+                  <form onSubmit={handlePostJob} className="admin-form-grid">
+                    <div className="admin-form-field">
+                      <label className="admin-form-label">Job Title *</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Full-Stack AI Engineer"
+                        value={newJobPosting.title}
+                        onChange={(e) => setNewJobPosting({ ...newJobPosting, title: e.target.value })}
+                        className="admin-input"
+                      />
+                    </div>
+
+                    <div className="admin-form-field">
+                      <label className="admin-form-label">Department</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Engineering & Innovation"
+                        value={newJobPosting.department}
+                        onChange={(e) => setNewJobPosting({ ...newJobPosting, department: e.target.value })}
+                        className="admin-input"
+                      />
+                    </div>
+
+                    <div className="admin-form-field">
+                      <label className="admin-form-label">Location</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Coimbatore / Hybrid"
+                        value={newJobPosting.location}
+                        onChange={(e) => setNewJobPosting({ ...newJobPosting, location: e.target.value })}
+                        className="admin-input"
+                      />
+                    </div>
+
+                    <div className="admin-form-field">
+                      <label className="admin-form-label">Job Type</label>
+                      <select
+                        value={newJobPosting.job_type}
+                        onChange={(e) => setNewJobPosting({ ...newJobPosting, job_type: e.target.value })}
+                        className="admin-input"
+                      >
+                        <option value="Full-Time">Full-Time</option>
+                        <option value="Part-Time">Part-Time</option>
+                        <option value="Contract">Contract</option>
+                        <option value="Internship-to-Hire">Internship-to-Hire</option>
+                      </select>
+                    </div>
+
+                    <div className="admin-form-field">
+                      <label className="admin-form-label">Experience Required</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 0 – 2 Years / Freshers Welcome"
+                        value={newJobPosting.experience}
+                        onChange={(e) => setNewJobPosting({ ...newJobPosting, experience: e.target.value })}
+                        className="admin-input"
+                      />
+                    </div>
+
+                    <div className="admin-form-field">
+                      <label className="admin-form-label">Highlight Badge</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Work on live 72h MVPs & Agentic AI"
+                        value={newJobPosting.highlight}
+                        onChange={(e) => setNewJobPosting({ ...newJobPosting, highlight: e.target.value })}
+                        className="admin-input"
+                      />
+                    </div>
+
+                    <div className="admin-form-field admin-form-full">
+                      <label className="admin-form-label">Required Skills (Comma-separated)</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. React, Python, FastAPI, LangChain, Tailwind CSS"
+                        value={newJobPosting.skills}
+                        onChange={(e) => setNewJobPosting({ ...newJobPosting, skills: e.target.value })}
+                        className="admin-input"
+                      />
+                    </div>
+
+                    <div className="admin-form-field admin-form-full">
+                      <label className="admin-form-label">Job Description *</label>
+                      <textarea
+                        required
+                        rows="3"
+                        placeholder="Describe responsibilities, tech stack, and what the candidate will build..."
+                        value={newJobPosting.description}
+                        onChange={(e) => setNewJobPosting({ ...newJobPosting, description: e.target.value })}
+                        className="admin-textarea"
+                      />
+                    </div>
+
+                    <div className="admin-form-full">
+                      <button type="submit" disabled={jobPostingBusy} className="admin-submit-btn">
+                        <PlusCircle size={16} />
+                        <span>{jobPostingBusy ? 'Publishing...' : 'Publish Job to Careers'}</span>
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                <div className="admin-table-card">
+                  <div className="admin-table-responsive">
+                    <table className="admin-data-table">
+                      <thead>
+                        <tr>
+                          <th>ID</th>
+                          <th>Job Role & Department</th>
+                          <th>Location & Type</th>
+                          <th>Experience</th>
+                          <th>Skills</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredJobPostings.length > 0 ? (
+                          filteredJobPostings.map((jb) => (
+                            <tr key={jb.id}>
+                              <td><strong>#{jb.id}</strong></td>
+                              <td>
+                                <div className="candidate-name-cell">{jb.title}</div>
+                                <div className="candidate-contact-sub">{jb.department}</div>
+                                {jb.highlight && (
+                                  <span className="admin-badge" style={{ background: '#eff6ff', color: '#2563eb', marginTop: '4px', display: 'inline-block' }}>
+                                    {jb.highlight}
+                                  </span>
+                                )}
+                              </td>
+                              <td>
+                                <div style={{ fontSize: '0.85rem', fontWeight: 600 }}>{jb.location}</div>
+                                <div style={{ fontSize: '0.78rem', color: '#64748b' }}>{jb.type || jb.job_type}</div>
+                              </td>
+                              <td style={{ fontSize: '0.84rem', color: '#334155' }}>{jb.experience}</td>
+                              <td style={{ fontSize: '0.8rem', color: '#4f46e5', maxWidth: '220px' }}>
+                                {(jb.skills || []).join(', ') || '—'}
+                              </td>
+                              <td>
+                                <button
+                                  onClick={(e) => handleDeleteJob(jb.id, e)}
+                                  className="action-pill-btn action-delete"
+                                  title="Delete Job Posting"
+                                >
+                                  <Trash2 size={13} />
+                                  <span>Delete</span>
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        ) : (
+                          <tr>
+                            <td colSpan="6" style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
+                              No job postings found. Use the form above to post a new job opening!
                             </td>
                           </tr>
                         )}
