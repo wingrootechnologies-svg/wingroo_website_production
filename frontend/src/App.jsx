@@ -95,7 +95,7 @@ function LandingPage() {
         <WhyWingroo />
         <Reviews />
         <AEOKnowledgeHub />
-        <Careers onOpenStudentPortal={handleOpenStudent} />
+        <Careers key={`careers-${dataVersion}`} onOpenStudentPortal={handleOpenStudent} />
         <CTA />
         <Contact />
       </main>

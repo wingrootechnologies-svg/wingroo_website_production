@@ -106,7 +106,9 @@ export default function Careers({ onOpenStudentPortal }) {
   };
 
   const [candidateUser, setCandidateUser] = useState(getCandidateUser);
+  const [jobs, setJobs] = useState(OPEN_ROLES);
   const [selectedRole, setSelectedRole] = useState(null);
+  const [jdModalRole, setJdModalRole] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   
   // Job Application Form State
@@ -141,15 +143,37 @@ export default function Careers({ onOpenStudentPortal }) {
     if (firstCard) {
       const cardWidth = firstCard.offsetWidth + 24;
       const index = Math.round(el.scrollLeft / cardWidth);
-      setActiveRoleIndex(Math.min(Math.max(index, 0), OPEN_ROLES.length - 1));
+      setActiveRoleIndex(Math.min(Math.max(index, 0), Math.max(jobs.length - 1, 0)));
     }
   };
+
+  useEffect(() => {
+    let active = true;
+    const fetchJobs = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL || ''}/api/careers/jobs`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active && data.success && Array.isArray(data.jobs)) {
+          setJobs(data.jobs);
+        }
+      } catch {
+        // Keep fallback OPEN_ROLES if backend is offline
+      }
+    };
+    fetchJobs();
+    window.addEventListener('wingroo_data_changed', fetchJobs);
+    return () => {
+      active = false;
+      window.removeEventListener('wingroo_data_changed', fetchJobs);
+    };
+  }, []);
 
   useEffect(() => {
     checkRolesScroll();
     window.addEventListener('resize', checkRolesScroll);
     return () => window.removeEventListener('resize', checkRolesScroll);
-  }, []);
+  }, [jobs.length]);
 
   // Listen for Candidate Login to auto-open pending career application
   useEffect(() => {
@@ -467,16 +491,39 @@ export default function Careers({ onOpenStudentPortal }) {
               ref={rolesSliderRef}
               onScroll={checkRolesScroll}
             >
-              {OPEN_ROLES.map((role) => (
+              {jobs.length > 0 ? jobs.map((role) => (
                 <div key={role.id} className="role-slide-item">
                   <div className="role-card">
                     <div className="role-card-top">
                       <div className="role-dept-tag">{role.department}</div>
-                      <div className="role-highlight-pill">{role.highlight}</div>
+                      {role.highlight && <div className="role-highlight-pill">{role.highlight}</div>}
                     </div>
 
                     <h4 className="role-title">{role.title}</h4>
-                    <p className="role-desc">{role.description}</p>
+                    <p className="role-desc">
+                      {(role.description || '').length > 175
+                        ? `${role.description.slice(0, 175).trim()}...`
+                        : role.description}
+                    </p>
+                    {(role.description || '').length > 175 && (
+                      <button
+                        type="button"
+                        onClick={() => setJdModalRole(role)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          marginBottom: '12px',
+                          color: '#2563eb',
+                          fontWeight: 600,
+                          fontSize: '0.84rem',
+                          cursor: 'pointer',
+                          textAlign: 'left'
+                        }}
+                      >
+                        View Full Job Description &rarr;
+                      </button>
+                    )}
 
                     <div className="role-meta-list">
                       <div className="role-meta-item">
@@ -485,7 +532,7 @@ export default function Careers({ onOpenStudentPortal }) {
                       </div>
                       <div className="role-meta-item">
                         <Clock size={15} />
-                        <span>{role.type}</span>
+                        <span>{role.type || role.job_type || 'Full-Time'}</span>
                       </div>
                       <div className="role-meta-item">
                         <Briefcase size={15} />
@@ -494,7 +541,7 @@ export default function Careers({ onOpenStudentPortal }) {
                     </div>
 
                     <div className="role-skills-wrap">
-                      {role.skills.map((skill, sIdx) => (
+                      {(Array.isArray(role.skills) ? role.skills : []).map((skill, sIdx) => (
                         <span key={sIdx} className="role-skill-pill">{skill}</span>
                       ))}
                     </div>
@@ -511,7 +558,14 @@ export default function Careers({ onOpenStudentPortal }) {
                     </div>
                   </div>
                 </div>
-              ))}
+              )) : (
+                <div className="role-slide-item">
+                  <div className="role-card">
+                    <h4 className="role-title">No Open Positions Right Now</h4>
+                    <p className="role-desc">Use the General Application button above to send us your profile for upcoming opportunities.</p>
+                  </div>
+                </div>
+              )}
             </div>
 
             <button 
@@ -529,7 +583,7 @@ export default function Careers({ onOpenStudentPortal }) {
           {/* Interactive Navigation Dots & Counter */}
           <div className="roles-slider-controls">
             <div className="roles-slider-dots">
-              {OPEN_ROLES.map((_, idx) => (
+              {jobs.map((_, idx) => (
                 <button
                   key={idx}
                   type="button"
@@ -543,11 +597,49 @@ export default function Careers({ onOpenStudentPortal }) {
               <span>← Drag or click arrows to view more roles →</span>
             </div>
             <div className="roles-slider-counter">
-              <span>{activeRoleIndex + 1}</span> / <span>{OPEN_ROLES.length}</span>
+              <span>{jobs.length > 0 ? activeRoleIndex + 1 : 0}</span> / <span>{jobs.length}</span>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Full Job Description Modal */}
+      {jdModalRole && (
+        <div className="job-modal-backdrop" onClick={() => setJdModalRole(null)}>
+          <div className="job-modal-card" style={{ maxWidth: '720px' }} onClick={(e) => e.stopPropagation()}>
+            <button type="button" className="modal-close-btn" onClick={() => setJdModalRole(null)} aria-label="Close">
+              <X size={20} />
+            </button>
+            <div className="modal-header-info">
+              <span className="modal-badge">{jdModalRole.department}</span>
+              <h3 className="modal-title">{jdModalRole.title}</h3>
+              <p className="modal-subtitle">
+                {jdModalRole.location} &bull; {jdModalRole.type || jdModalRole.job_type || 'Full-Time'} &bull; {jdModalRole.experience}
+              </p>
+            </div>
+            <div style={{ maxHeight: '55vh', overflowY: 'auto', whiteSpace: 'pre-line', fontSize: '0.92rem', lineHeight: 1.65, color: '#334155', padding: '4px 2px', marginBottom: '20px' }}>
+              {jdModalRole.description}
+            </div>
+            <div className="role-skills-wrap" style={{ marginBottom: '18px' }}>
+              {(Array.isArray(jdModalRole.skills) ? jdModalRole.skills : []).map((skill, idx) => (
+                <span key={idx} className="role-skill-pill">{skill}</span>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const roleToApply = jdModalRole;
+                setJdModalRole(null);
+                handleOpenApply(roleToApply);
+              }}
+              className="btn btn-primary modal-submit-btn"
+            >
+              <span>Apply For This Role</span>
+              <ArrowRight size={16} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Interactive Job Application Modal */}
       {isModalOpen && (
