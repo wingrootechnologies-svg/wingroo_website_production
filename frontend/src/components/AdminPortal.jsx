@@ -23,7 +23,8 @@ import {
   LogOut,
   KeyRound,
   Images,
-  Briefcase
+  Briefcase,
+  Pencil
 } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
 import { useIdleLogout } from '../hooks/useIdleLogout';
@@ -146,6 +147,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
   });
   const [jobPostingBusy, setJobPostingBusy] = useState(false);
   const [jobPostingSuccessMsg, setJobPostingSuccessMsg] = useState('');
+  const [editingJobId, setEditingJobId] = useState(null);
 
   // Helper to auto-format Google Drive links into high-res direct web links
   const formatMediaUrl = (url, mediaType = 'image') => {
@@ -718,12 +720,7 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
         loadAllData();
         notifyWebsiteRefresh();
         setTimeout(() => setCollegeInternshipSuccessMsg(''), 4000);
-      } else if (activeTab === 'jobs') {
-      csvContent += 'ID,Title,Department,Location,Type,Experience,Highlight,Skills,Status,Created At\n';
-      jobPostings.forEach(jb => {
-        csvContent += [jb.id, esc(jb.title), esc(jb.department), esc(jb.location), esc(jb.type || jb.job_type), esc(jb.experience), esc(jb.highlight), esc((jb.skills || []).join('; ')), esc(jb.status), esc(jb.created_at)].join(',') + '\n';
-      });
-    } else {
+      } else {
         alert(data.message || 'Error posting college internship.');
       }
     } catch (err) {
@@ -742,17 +739,43 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
       if (data.success) {
         setCollegeInternships(prev => prev.filter(item => item.id !== id));
         notifyWebsiteRefresh();
-      } else if (activeTab === 'jobs') {
-      csvContent += 'ID,Title,Department,Location,Type,Experience,Highlight,Skills,Status,Created At\n';
-      jobPostings.forEach(jb => {
-        csvContent += [jb.id, esc(jb.title), esc(jb.department), esc(jb.location), esc(jb.type || jb.job_type), esc(jb.experience), esc(jb.highlight), esc((jb.skills || []).join('; ')), esc(jb.status), esc(jb.created_at)].join(',') + '\n';
-      });
-    } else {
+      } else {
         alert(data.message || 'Failed to delete college internship.');
       }
     } catch (err) {
       alert('Failed to delete college internship: ' + err.message);
     }
+  };
+
+  const resetJobForm = () => {
+    setEditingJobId(null);
+    setNewJobPosting({
+      title: '',
+      department: 'Engineering & Innovation',
+      location: 'Coimbatore / Hybrid',
+      job_type: 'Full-Time',
+      experience: '0 – 2 Years / Freshers Welcome',
+      highlight: '',
+      skills: '',
+      description: ''
+    });
+  };
+
+  const handleEditJob = (jb) => {
+    setEditingJobId(jb.id);
+    setJobPostingSuccessMsg('');
+    setNewJobPosting({
+      title: jb.title || '',
+      department: jb.department || 'Engineering & Innovation',
+      location: jb.location || 'Coimbatore / Hybrid',
+      job_type: jb.type || jb.job_type || 'Full-Time',
+      experience: jb.experience || '0 – 2 Years / Freshers Welcome',
+      highlight: jb.highlight || '',
+      skills: jb.skills_text || (Array.isArray(jb.skills) ? jb.skills.join(', ') : (jb.skills || '')),
+      description: jb.description || ''
+    });
+    const formEl = document.getElementById('admin-job-posting-form');
+    if (formEl) formEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const handlePostJob = async (e) => {
@@ -764,30 +787,27 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
 
     setJobPostingBusy(true);
     setJobPostingSuccessMsg('');
+    const isEditing = editingJobId !== null;
     try {
-      const res = await fetch(`${API_BASE}/api/careers/jobs`, {
-        method: 'POST',
+      const url = isEditing
+        ? `${API_BASE}/api/careers/jobs/${editingJobId}`
+        : `${API_BASE}/api/careers/jobs`;
+      const res = await fetch(url, {
+        method: isEditing ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newJobPosting)
       });
       const data = await res.json();
       if (data.success) {
-        setJobPostingSuccessMsg('Job posting published to Careers section!');
-        setNewJobPosting({
-          title: '',
-          department: 'Engineering & Innovation',
-          location: 'Coimbatore / Hybrid',
-          job_type: 'Full-Time',
-          experience: '0 – 2 Years / Freshers Welcome',
-          highlight: '',
-          skills: '',
-          description: ''
-        });
+        setJobPostingSuccessMsg(
+          isEditing ? 'Job posting updated successfully!' : 'Job posting published to Careers section!'
+        );
+        resetJobForm();
         loadAllData();
         notifyWebsiteRefresh();
         setTimeout(() => setJobPostingSuccessMsg(''), 4000);
       } else {
-        alert(data.message || 'Error posting job.');
+        alert(data.message || (isEditing ? 'Error updating job.' : 'Error posting job.'));
       }
     } catch (err) {
       alert('Failed to connect to backend server: ' + err.message);
@@ -2229,11 +2249,15 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
             {/* TAB 5: JOB POSTINGS (CAREERS SECTION) */}
             {activeTab === 'jobs' && (
               <div>
-                <div className="admin-post-form-card">
+                <div id="admin-job-posting-form" className="admin-post-form-card">
                   <div className="admin-form-header">
                     <h4 className="admin-form-title">
                       <Briefcase size={20} style={{ color: '#2563eb' }} />
-                      <span>Post New Job Opening (Appears in Website Careers Section)</span>
+                      <span>
+                        {editingJobId !== null
+                          ? `Edit Job Opening #${editingJobId}`
+                          : 'Post New Job Opening (Appears in Website Careers Section)'}
+                      </span>
                     </h4>
                     {jobPostingSuccessMsg && (
                       <span className="admin-post-success-msg">
@@ -2337,11 +2361,24 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                       />
                     </div>
 
-                    <div className="admin-form-full">
+                    <div className="admin-form-full" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                       <button type="submit" disabled={jobPostingBusy} className="admin-submit-btn">
                         <PlusCircle size={16} />
-                        <span>{jobPostingBusy ? 'Publishing...' : 'Publish Job to Careers'}</span>
+                        <span>
+                          {jobPostingBusy
+                            ? (editingJobId !== null ? 'Saving...' : 'Publishing...')
+                            : (editingJobId !== null ? 'Save Job Changes' : 'Publish Job to Careers')}
+                        </span>
                       </button>
+                      {editingJobId !== null && (
+                        <button
+                          type="button"
+                          onClick={resetJobForm}
+                          className="admin-refresh-pill-btn"
+                        >
+                          Cancel Edit
+                        </button>
+                      )}
                     </div>
                   </form>
                 </div>
@@ -2382,14 +2419,26 @@ export default function AdminPortal({ isOpen, onClose, onDataChanged, onSwitchRo
                                 {(jb.skills || []).join(', ') || '—'}
                               </td>
                               <td>
-                                <button
-                                  onClick={(e) => handleDeleteJob(jb.id, e)}
-                                  className="action-pill-btn action-delete"
-                                  title="Delete Job Posting"
-                                >
-                                  <Trash2 size={13} />
-                                  <span>Delete</span>
-                                </button>
+                                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleEditJob(jb)}
+                                    className="action-pill-btn"
+                                    style={{ background: '#eff6ff', color: '#2563eb', borderColor: 'rgba(37, 99, 235, 0.25)' }}
+                                    title="Edit Job Posting"
+                                  >
+                                    <Pencil size={13} />
+                                    <span>Edit</span>
+                                  </button>
+                                  <button
+                                    onClick={(e) => handleDeleteJob(jb.id, e)}
+                                    className="action-pill-btn action-delete"
+                                    title="Delete Job Posting"
+                                  >
+                                    <Trash2 size={13} />
+                                    <span>Delete</span>
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           ))
