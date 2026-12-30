@@ -141,7 +141,18 @@ def list_job_postings():
         else:
             cursor.execute("SELECT * FROM job_postings WHERE status = 'Active' ORDER BY id DESC")
         rows = cursor.fetchall()
-        jobs = [_serialize_job(r) for r in rows] if rows else []
+        jobs = []
+        seen = set()
+        for r in (rows or []):
+            item = _serialize_job(r)
+            dedup_key = (
+                (item.get('title') or '').strip().lower(),
+                (item.get('department') or '').strip().lower(),
+            )
+            if dedup_key in seen:
+                continue
+            seen.add(dedup_key)
+            jobs.append(item)
         return jsonify({'success': True, 'jobs': jobs, 'total': len(jobs)})
     except Exception as e:
         return jsonify({'success': False, 'message': str(e), 'jobs': []}), 500
@@ -176,6 +187,15 @@ def create_job_posting():
     try:
         cursor = conn.cursor()
         ph = '%s' if db_type == 'mysql' else '?'
+        cursor.execute(
+            f"SELECT id FROM job_postings WHERE LOWER(TRIM(title)) = LOWER(TRIM({ph})) AND LOWER(TRIM(department)) = LOWER(TRIM({ph})) LIMIT 1",
+            (title, department),
+        )
+        if cursor.fetchone():
+            return jsonify({
+                'success': False,
+                'message': 'A job posting with this title and department already exists.'
+            }), 409
         sql = f"""
         INSERT INTO job_postings
         (title, department, location, job_type, experience, highlight, skills, description, status)
