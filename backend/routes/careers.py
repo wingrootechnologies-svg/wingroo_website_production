@@ -231,6 +231,58 @@ def create_job_posting():
         conn.close()
 
 
+@careers_bp.route('/api/careers/jobs/<int:job_id>', methods=['PUT', 'PATCH'])
+def update_job_posting(job_id):
+    data = request.get_json() or {}
+    title = (data.get('title') or '').strip()
+    department = (data.get('department') or 'Engineering & Innovation').strip()
+    location = (data.get('location') or 'Coimbatore / Hybrid').strip()
+    job_type = (data.get('job_type') or data.get('type') or 'Full-Time').strip()
+    experience = (data.get('experience') or '0 – 2 Years / Freshers Welcome').strip()
+    highlight = (data.get('highlight') or '').strip()
+    skills_raw = data.get('skills') or ''
+    if isinstance(skills_raw, list):
+        skills_str = ', '.join(str(s).strip() for s in skills_raw if str(s).strip())
+    else:
+        skills_str = str(skills_raw).strip()
+    description = (data.get('description') or '').strip()
+    status = (data.get('status') or 'Active').strip() or 'Active'
+
+    if not title or not description:
+        return jsonify({
+            'success': False,
+            'message': 'Job Title and Description are required.'
+        }), 400
+
+    conn, db_type = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        ph = '%s' if db_type == 'mysql' else '?'
+        cursor.execute(f"SELECT id FROM job_postings WHERE id = {ph}", (job_id,))
+        if not cursor.fetchone():
+            return jsonify({'success': False, 'message': 'Job posting not found.'}), 404
+
+        sql = f"""
+        UPDATE job_postings
+        SET title = {ph}, department = {ph}, location = {ph}, job_type = {ph},
+            experience = {ph}, highlight = {ph}, skills = {ph}, description = {ph}, status = {ph}
+        WHERE id = {ph}
+        """
+        cursor.execute(sql, (title, department, location, job_type, experience, highlight, skills_str, description, status, job_id))
+        conn.commit()
+        cursor.execute(f"SELECT * FROM job_postings WHERE id = {ph}", (job_id,))
+        row = cursor.fetchone()
+        return jsonify({
+            'success': True,
+            'message': 'Job posting updated successfully!',
+            'job': _serialize_job(row) if row else {'id': job_id, 'title': title}
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'message': f'Failed to update job posting: {str(e)}'}), 500
+    finally:
+        conn.close()
+
+
 @careers_bp.route('/api/careers/jobs/<int:job_id>', methods=['DELETE'])
 def delete_job_posting(job_id):
     conn, db_type = get_db_connection()
