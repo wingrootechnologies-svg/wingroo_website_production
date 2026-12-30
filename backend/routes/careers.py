@@ -117,6 +117,20 @@ def list_job_applications():
 
 def _serialize_job(row):
     item = dict(row)
+    title_val = (item.get('title') or '').strip()
+    dept_val = (item.get('department') or '').strip()
+    if 'indra institute' in dept_val.lower() or dept_val.lower() == 'iie':
+        if 'digital marketing' in title_val.lower():
+            item['department'] = 'Digital Marketing'
+        elif 'video editor' in title_val.lower():
+            item['department'] = 'Media & Content'
+        else:
+            item['department'] = 'Marketing & Media'
+    if item.get('highlight'):
+        item['highlight'] = item['highlight'].replace(' · IIE', '').replace('· IIE', '').strip()
+    if item.get('description'):
+        item['description'] = item['description'].replace('IIE courses', 'our courses')
+
     raw_skills = item.get('skills') or ''
     if isinstance(raw_skills, list):
         skills_list = [str(s).strip() for s in raw_skills if str(s).strip()]
