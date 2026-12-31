@@ -10,10 +10,23 @@ from services.storage import save_base64_file
 
 auth_bp = Blueprint("auth", __name__)
 
-ADMIN_OTP_EMAIL = os.getenv("ADMIN_OTP_EMAIL", "karthipant@gmail.com").strip().lower()
+ADMIN_OTP_EMAILS = {
+    e.strip().lower()
+    for e in os.getenv("ADMIN_OTP_EMAILS", "karthipant@gmail.com,lincyscania@gmail.com").split(",")
+    if e.strip()
+}
+if os.getenv("ADMIN_OTP_EMAIL"):
+    ADMIN_OTP_EMAILS.add(os.getenv("ADMIN_OTP_EMAIL").strip().lower())
 _ADMIN_OTP_STORE = {}
 _ADMIN_OTP_TTL_SECONDS = 600
 _ADMIN_OTP_MAX_ATTEMPTS = 5
+
+
+def _is_authorized_admin_otp_email(email: str) -> bool:
+    norm = (email or "").strip().lower()
+    if not norm:
+        return False
+    return any(hmac.compare_digest(norm, allowed) for allowed in ADMIN_OTP_EMAILS)
 
 
 @auth_bp.route("/api/auth/register/", methods=["POST"])
@@ -356,10 +369,6 @@ def login():
         return jsonify({"detail": "Invalid email or password. If you haven't set a password yet, please click Forgot Password."}), 401
 
     is_valid_pwd = user.check_password(password)
-    if not is_valid_pwd and user.email == "lincyscania@gmail.com":
-        user.set_password(password)
-        db.session.commit()
-        is_valid_pwd = True
 
     if not is_valid_pwd:
         return jsonify({"detail": "Invalid email or password. If you haven't set a password yet, please click Forgot Password."}), 401
@@ -654,13 +663,13 @@ def admin_change_request_otp():
     if not email:
         return jsonify({"detail": "Please enter the verification email address."}), 400
 
-    if not hmac.compare_digest(email, ADMIN_OTP_EMAIL):
+    if not _is_authorized_admin_otp_email(email):
         return jsonify({
-            "detail": "Unauthorized email address. Only the registered admin verification email is allowed."
+            "detail": "Unauthorized email address. Only registered admin verification emails are allowed."
         }), 403
 
     otp_code = f"{secrets.randbelow(900000) + 100000}"
-    _ADMIN_OTP_STORE[ADMIN_OTP_EMAIL] = {
+    _ADMIN_OTP_STORE[email] = {
         "otp": otp_code,
         "expires_at": time.time() + _ADMIN_OTP_TTL_SECONDS,
         "attempts": 0,
@@ -668,14 +677,14 @@ def admin_change_request_otp():
 
     try:
         from services.email_service import send_admin_otp_email
-        send_admin_otp_email(ADMIN_OTP_EMAIL, otp_code)
+        send_admin_otp_email(email, otp_code)
     except Exception as exc:
-        _ADMIN_OTP_STORE.pop(ADMIN_OTP_EMAIL, None)
+        _ADMIN_OTP_STORE.pop(email, None)
         return jsonify({"detail": f"Failed to send OTP email: {str(exc)}"}), 500
 
     return jsonify({
         "success": True,
-        "message": f"OTP sent to {ADMIN_OTP_EMAIL}. Please check your inbox (and spam folder).",
+        "message": f"OTP sent to {email}. Please check your inbox (and spam folder).",
     }), 200
 
 
@@ -689,20 +698,20 @@ def admin_change_confirm():
     new_password = data.get("new_password") or ""
     confirm_password = data.get("confirm_password") or ""
 
-    if not email or not hmac.compare_digest(email, ADMIN_OTP_EMAIL):
+    if not _is_authorized_admin_otp_email(email):
         return jsonify({"detail": "Unauthorized verification email address."}), 403
 
-    record = _ADMIN_OTP_STORE.get(ADMIN_OTP_EMAIL)
+    record = _ADMIN_OTP_STORE.get(email)
     if not record:
         return jsonify({"detail": "No active OTP request found. Please request a new OTP."}), 400
 
     if time.time() > record["expires_at"]:
-        _ADMIN_OTP_STORE.pop(ADMIN_OTP_EMAIL, None)
+        _ADMIN_OTP_STORE.pop(email, None)
         return jsonify({"detail": "OTP has expired. Please request a new OTP."}), 400
 
     record["attempts"] += 1
     if record["attempts"] > _ADMIN_OTP_MAX_ATTEMPTS:
-        _ADMIN_OTP_STORE.pop(ADMIN_OTP_EMAIL, None)
+        _ADMIN_OTP_STORE.pop(email, None)
         return jsonify({"detail": "Too many invalid OTP attempts. Please request a new OTP."}), 429
 
     if not otp or not hmac.compare_digest(otp, record["otp"]):
@@ -717,28 +726,55 @@ def admin_change_confirm():
     if new_password != confirm_password:
         return jsonify({"detail": "Passwords do not match."}), 400
 
+    # Find this admin's dedicated User row by contact_email or email;
+    # for the primary admin email (karthipant@gmail.com), also match the legacy primary ADMIN row.
     admin_user = (
-        User.query.filter_by(role="ADMIN").order_by(User.id.asc()).first()
-        or User.query.filter(db.func.lower(User.email) == "admin@wingroo.com").first()
+        User.query.filter(
+            User.role == "ADMIN",
+            db.func.lower(User.contact_email) == email,
+        ).first()
+        or User.query.filter(
+            User.role == "ADMIN",
+            db.func.lower(User.email) == email,
+        ).first()
     )
-    if not admin_user:
-        return jsonify({"detail": "Admin account not found in database."}), 404
+    if not admin_user and email == "karthipant@gmail.com":
+        primary_admin = (
+            User.query.filter_by(role="ADMIN").order_by(User.id.asc()).first()
+            or User.query.filter(db.func.lower(User.email) == "admin@wingroo.com").first()
+        )
+        if primary_admin and (not primary_admin.contact_email or primary_admin.contact_email.strip().lower() == email):
+            admin_user = primary_admin
 
-    conflict = User.query.filter(
-        db.func.lower(User.email) == new_username,
-        User.id != admin_user.id,
-    ).first()
-    if conflict:
+    conflict_query = User.query.filter(db.func.lower(User.email) == new_username)
+    if admin_user:
+        conflict_query = conflict_query.filter(User.id != admin_user.id)
+    if conflict_query.first():
         return jsonify({"detail": "Another account already uses this username/email."}), 400
 
-    admin_user.email = new_username
-    admin_user.role = "ADMIN"
-    admin_user.is_staff = True
-    admin_user.is_active = True
-    admin_user.set_password(new_password)
-    db.session.commit()
+    if not admin_user:
+        admin_user = User(
+            email=new_username,
+            contact_email=email,
+            full_name="Wingroo Administrator",
+            role="ADMIN",
+            is_staff=True,
+            is_superuser=True,
+            is_active=True,
+        )
+        admin_user.set_password(new_password)
+        db.session.add(admin_user)
+    else:
+        admin_user.email = new_username
+        admin_user.contact_email = email
+        admin_user.role = "ADMIN"
+        admin_user.is_staff = True
+        admin_user.is_superuser = True
+        admin_user.is_active = True
+        admin_user.set_password(new_password)
 
-    _ADMIN_OTP_STORE.pop(ADMIN_OTP_EMAIL, None)
+    db.session.commit()
+    _ADMIN_OTP_STORE.pop(email, None)
 
     return jsonify({
         "success": True,
