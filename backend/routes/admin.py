@@ -25,8 +25,8 @@ def admin_login():
         }), 400
 
     from models import User
-    admin_user = User.query.filter_by(role='ADMIN').order_by(User.id.asc()).first()
-    if admin_user and admin_user.check_password(passcode):
+    admin_users = User.query.filter_by(role='ADMIN').all()
+    if any(u.check_password(passcode) for u in admin_users):
         return jsonify({
             'success': True,
             'message': 'Admin authenticated successfully',

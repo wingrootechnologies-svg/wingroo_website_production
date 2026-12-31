@@ -3,9 +3,162 @@ import { API_BASE_URL } from "../config/api";
 
 const API_BASE = API_BASE_URL || "";
 
+const styles = {
+  container: {
+    width: "100%",
+    textAlign: "left",
+    boxSizing: "border-box",
+  },
+  alertError: {
+    width: "100%",
+    boxSizing: "border-box",
+    padding: "11px 14px",
+    borderRadius: "10px",
+    backgroundColor: "#fef2f2",
+    border: "1px solid #fecaca",
+    color: "#b91c1c",
+    fontSize: "0.86rem",
+    lineHeight: 1.45,
+    marginBottom: "16px",
+  },
+  alertSuccess: {
+    width: "100%",
+    boxSizing: "border-box",
+    padding: "11px 14px",
+    borderRadius: "10px",
+    backgroundColor: "#ecfdf5",
+    border: "1px solid #a7f3d0",
+    color: "#047857",
+    fontSize: "0.86rem",
+    lineHeight: 1.45,
+    marginBottom: "16px",
+  },
+  fieldGroup: {
+    width: "100%",
+    marginBottom: "16px",
+    boxSizing: "border-box",
+  },
+  labelRow: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: "6px",
+    gap: "8px",
+  },
+  label: {
+    display: "block",
+    fontSize: "0.85rem",
+    fontWeight: 600,
+    color: "#1e293b",
+    marginBottom: "6px",
+  },
+  labelInline: {
+    fontSize: "0.85rem",
+    fontWeight: 600,
+    color: "#1e293b",
+    margin: 0,
+  },
+  input: {
+    display: "block",
+    width: "100%",
+    boxSizing: "border-box",
+    padding: "11px 14px",
+    fontSize: "0.92rem",
+    lineHeight: 1.4,
+    color: "#0f172a",
+    backgroundColor: "#ffffff",
+    border: "1.5px solid #cbd5e1",
+    borderRadius: "10px",
+    outline: "none",
+    transition: "border-color 0.2s ease, box-shadow 0.2s ease",
+  },
+  otpInput: {
+    display: "block",
+    width: "100%",
+    boxSizing: "border-box",
+    padding: "12px 14px",
+    fontSize: "1.1rem",
+    fontWeight: 700,
+    letterSpacing: "0.3em",
+    textAlign: "center",
+    color: "#0f172a",
+    backgroundColor: "#f8fafc",
+    border: "1.5px solid #cbd5e1",
+    borderRadius: "10px",
+    outline: "none",
+  },
+  helperText: {
+    fontSize: "0.79rem",
+    lineHeight: 1.45,
+    color: "#64748b",
+    marginTop: "6px",
+  },
+  primaryBtn: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "100%",
+    boxSizing: "border-box",
+    padding: "12px 18px",
+    marginTop: "6px",
+    border: "none",
+    borderRadius: "9999px",
+    background: "linear-gradient(135deg, #0284c7, #2563eb)",
+    color: "#ffffff",
+    fontSize: "0.94rem",
+    fontWeight: 600,
+    cursor: "pointer",
+    boxShadow: "0 6px 16px rgba(37, 99, 235, 0.24)",
+    transition: "opacity 0.2s ease, transform 0.15s ease",
+  },
+  linkBtn: {
+    background: "none",
+    border: "none",
+    padding: 0,
+    color: "#2563eb",
+    fontSize: "0.82rem",
+    fontWeight: 600,
+    cursor: "pointer",
+    textDecoration: "none",
+  },
+  secondaryRow: {
+    display: "flex",
+    justifyContent: "center",
+    alignItems: "center",
+    marginTop: "14px",
+    gap: "12px",
+  },
+  backBtn: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "100%",
+    boxSizing: "border-box",
+    padding: "10px 16px",
+    border: "1px solid #e2e8f0",
+    borderRadius: "9999px",
+    backgroundColor: "#f8fafc",
+    color: "#334155",
+    fontSize: "0.88rem",
+    fontWeight: 600,
+    cursor: "pointer",
+  },
+  stepBadge: {
+    display: "inline-block",
+    padding: "4px 10px",
+    borderRadius: "9999px",
+    backgroundColor: "#eff6ff",
+    color: "#1d4ed8",
+    fontSize: "0.75rem",
+    fontWeight: 700,
+    letterSpacing: "0.02em",
+    marginBottom: "14px",
+  },
+};
+
 /**
- * Reusable 2-step OTP flow for changing the Admin username/email and password.
- * Step 1: Verify authorized admin email (sriyadhav08@gmail.com) -> send 6-digit OTP.
+ * Reusable 2-step OTP flow for changing an authorized Admin's username/email and password.
+ * Step 1: Verify authorized admin email -> send 6-digit OTP.
  * Step 2: Enter OTP + New Username/Email + New Password -> update DB credentials.
  */
 export default function AdminCredentialsOtpForm({ onSuccess, onCancel, cancelLabel = "Back" }) {
@@ -104,39 +257,42 @@ export default function AdminCredentialsOtpForm({ onSuccess, onCancel, cancelLab
   }
 
   return (
-    <div>
+    <div style={styles.container}>
+      <div style={styles.stepBadge}>
+        {step === "email" ? "Step 1 of 2 · Email Verification" : "Step 2 of 2 · OTP & New Credentials"}
+      </div>
+
       {error && (
-        <div className="alert alert-danger py-2 px-3 small mb-3" role="alert">
+        <div style={styles.alertError} role="alert">
           {error}
         </div>
       )}
       {message && (
-        <div className="alert alert-success py-2 px-3 small mb-3" role="status">
+        <div style={styles.alertSuccess} role="status">
           {message}
         </div>
       )}
 
       {step === "email" ? (
         <form onSubmit={handleRequestOtp}>
-          <div className="mb-3">
-            <label className="form-label fw-semibold small">
-              Authorized Verification Email ID
-            </label>
+          <div style={styles.fieldGroup}>
+            <label style={styles.label}>Authorized Verification Email ID</label>
             <input
               type="email"
-              className="form-control rounded-3"
+              style={styles.input}
               placeholder="Enter authorized admin email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
             />
-            <div className="form-text small">
-              We will verify this email and send a 6-digit OTP before allowing username & password changes.
+            <div style={styles.helperText}>
+              We will verify this email and send a 6-digit OTP before allowing username &amp; password changes.
             </div>
           </div>
+
           <button
             type="submit"
-            className="btn btn-primary w-100 rounded-pill py-2 fw-semibold"
+            style={{ ...styles.primaryBtn, opacity: busy ? 0.7 : 1 }}
             disabled={busy}
           >
             {busy ? "Sending OTP…" : "Next (Send OTP)"}
@@ -144,12 +300,12 @@ export default function AdminCredentialsOtpForm({ onSuccess, onCancel, cancelLab
         </form>
       ) : (
         <form onSubmit={handleConfirmChange}>
-          <div className="mb-3">
-            <div className="d-flex justify-content-between align-items-center mb-1">
-              <label className="form-label fw-semibold small mb-0">6-Digit Email OTP</label>
+          <div style={styles.fieldGroup}>
+            <div style={styles.labelRow}>
+              <label style={styles.labelInline}>6-Digit Email OTP</label>
               <button
                 type="button"
-                className="btn btn-link btn-sm p-0 text-decoration-none"
+                style={styles.linkBtn}
                 disabled={busy}
                 onClick={handleRequestOtp}
               >
@@ -160,19 +316,22 @@ export default function AdminCredentialsOtpForm({ onSuccess, onCancel, cancelLab
               type="text"
               inputMode="numeric"
               maxLength={6}
-              className="form-control rounded-3"
-              placeholder="Enter 6-digit OTP"
+              style={styles.otpInput}
+              placeholder="••••••"
               value={otp}
               onChange={(e) => setOtp(e.target.value)}
               required
             />
+            <div style={styles.helperText}>
+              Sent to <strong>{email.trim()}</strong>
+            </div>
           </div>
 
-          <div className="mb-3">
-            <label className="form-label fw-semibold small">New Admin Username / Email</label>
+          <div style={styles.fieldGroup}>
+            <label style={styles.label}>New Admin Username / Email</label>
             <input
               type="text"
-              className="form-control rounded-3"
+              style={styles.input}
               placeholder="Enter new admin username or email"
               value={newUsername}
               onChange={(e) => setNewUsername(e.target.value)}
@@ -180,11 +339,11 @@ export default function AdminCredentialsOtpForm({ onSuccess, onCancel, cancelLab
             />
           </div>
 
-          <div className="mb-3">
-            <label className="form-label fw-semibold small">New Password (min 6 characters)</label>
+          <div style={styles.fieldGroup}>
+            <label style={styles.label}>New Password (min 6 characters)</label>
             <input
               type="password"
-              className="form-control rounded-3"
+              style={styles.input}
               placeholder="Enter new password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
@@ -192,11 +351,11 @@ export default function AdminCredentialsOtpForm({ onSuccess, onCancel, cancelLab
             />
           </div>
 
-          <div className="mb-3">
-            <label className="form-label fw-semibold small">Confirm New Password</label>
+          <div style={styles.fieldGroup}>
+            <label style={styles.label}>Confirm New Password</label>
             <input
               type="password"
-              className="form-control rounded-3"
+              style={styles.input}
               placeholder="Re-enter new password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
@@ -206,16 +365,16 @@ export default function AdminCredentialsOtpForm({ onSuccess, onCancel, cancelLab
 
           <button
             type="submit"
-            className="btn btn-primary w-100 rounded-pill py-2 fw-semibold"
+            style={{ ...styles.primaryBtn, opacity: busy ? 0.7 : 1 }}
             disabled={busy}
           >
-            {busy ? "Verifying & Updating…" : "Verify OTP & Save New Credentials"}
+            {busy ? "Verifying & Updating…" : "Verify OTP & Save Credentials"}
           </button>
 
-          <div className="text-center mt-2">
+          <div style={styles.secondaryRow}>
             <button
               type="button"
-              className="btn btn-link btn-sm text-muted text-decoration-none"
+              style={styles.linkBtn}
               onClick={() => {
                 setStep("email");
                 setOtp("");
@@ -230,11 +389,11 @@ export default function AdminCredentialsOtpForm({ onSuccess, onCancel, cancelLab
       )}
 
       {onCancel && (
-        <div className="text-center mt-3">
+        <div style={{ marginTop: "14px" }}>
           <button
             type="button"
             onClick={onCancel}
-            className="btn btn-link text-decoration-none small text-muted p-0"
+            style={styles.backBtn}
           >
             &larr; {cancelLabel}
           </button>
